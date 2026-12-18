@@ -1,0 +1,10 @@
+packages:
+  - "apps/*"
+  - "services/*"
+  - "packages/*"
+
+# Dependency install scripts are denied unless explicitly reviewed and allowed.
+allowBuilds:
+  # esbuild (via tsx/drizzle-kit/vitest) ships its binary as an optional platform package;
+  # its postinstall is only an optimization and is not required.
+  esbuild: false

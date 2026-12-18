@@ -1,0 +1,33 @@
+{
+  "name": "project-atlas",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Project Atlas — local-first agentic website-development system.",
+  "type": "module",
+  "packageManager": "pnpm@11.29.1",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "infra:up": "docker compose up -d --wait",
+    "infra:down": "docker compose down",
+    "infra:logs": "docker compose logs -f",
+    "db:generate": "turbo run db:generate --filter=@atlas/database",
+    "db:migrate": "turbo run db:migrate --filter=@atlas/database",
+    "dev:api": "turbo run dev --filter=@atlas/api",
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "lint": "turbo run lint",
+    "test": "turbo run test",
+    "check": "turbo run typecheck lint test && pnpm format:check",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "clean": "turbo run clean",
+    "test:integration": "turbo run test:integration"
+  },
+  "devDependencies": {
+    "prettier": "^3.10.3",
+    "turbo": "^2.11.17",
+    "typescript": "~6.0.3"
+  }
+}

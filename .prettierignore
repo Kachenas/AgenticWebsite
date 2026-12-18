@@ -1,0 +1,11 @@
+node_modules/
+dist/
+coverage/
+.turbo/
+storage/
+pnpm-lock.yaml
+# Source-of-truth documents are maintained by hand; do not reformat.
+PROJECT.md
+ARCHITECTURE.md
+AGENTS.md
+IMPLEMENTATION_PLAN.md

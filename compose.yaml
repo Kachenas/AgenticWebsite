@@ -1,0 +1,44 @@
+# Project Atlas — local infrastructure (PostgreSQL + Redis).
+# Application services run as local Node processes (PROJECT.md §2).
+# Ports bind to 127.0.0.1 only (ARCHITECTURE.md §14). Host ports: ADR-003.
+# Values are read from the root `.env` when present; defaults are local-development only.
+name: atlas
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${ATLAS_POSTGRES_USER:-atlas}
+      POSTGRES_PASSWORD: ${ATLAS_POSTGRES_PASSWORD:-change-me}
+      POSTGRES_DB: ${ATLAS_POSTGRES_DB:-atlas}
+    ports:
+      - "127.0.0.1:${ATLAS_POSTGRES_PORT:-5442}:5432"
+    volumes:
+      - atlas-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    # AOF persistence keeps queued jobs across restarts; BullMQ requires `noeviction`.
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    ports:
+      - "127.0.0.1:${ATLAS_REDIS_PORT:-6379}:6379"
+    volumes:
+      - atlas-redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+volumes:
+  atlas-postgres-data:
+  atlas-redis-data:

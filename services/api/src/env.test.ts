@@ -1,0 +1,45 @@
+import { describe, expect, it } from "vitest";
+
+import { EnvValidationError, loadEnv } from "./env.js";
+
+const valid = {
+  DATABASE_URL: "postgresql://atlas:s3cret-pw@127.0.0.1:5442/atlas",
+  REDIS_URL: "redis://127.0.0.1:6379",
+};
+
+describe("loadEnv", () => {
+  it("applies local-first defaults", () => {
+    expect(loadEnv(valid)).toMatchObject({
+      NODE_ENV: "development",
+      APP_HOST: "127.0.0.1",
+      APP_PORT: 3000,
+      LOG_LEVEL: "info",
+    });
+  });
+
+  it("coerces APP_PORT from a string", () => {
+    expect(loadEnv({ ...valid, APP_PORT: "4000" }).APP_PORT).toBe(4000);
+  });
+
+  it("names missing variables", () => {
+    expect(() => loadEnv({})).toThrow(EnvValidationError);
+    expect(() => loadEnv({})).toThrow(/DATABASE_URL is required/);
+    expect(() => loadEnv({})).toThrow(/REDIS_URL is required/);
+  });
+
+  it("rejects wrong URL schemes and out-of-range ports", () => {
+    expect(() => loadEnv({ ...valid, DATABASE_URL: "mysql://x@localhost/db" })).toThrow(
+      /DATABASE_URL is invalid/,
+    );
+    expect(() => loadEnv({ ...valid, APP_PORT: "70000" })).toThrow(/APP_PORT is invalid/);
+  });
+
+  it("never includes variable values in the error message", () => {
+    try {
+      loadEnv({ ...valid, REDIS_URL: "http://user:s3cret-pw@host" });
+      expect.unreachable();
+    } catch (error) {
+      expect(String(error)).not.toContain("s3cret-pw");
+    }
+  });
+});
