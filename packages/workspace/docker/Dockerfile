@@ -27,7 +27,7 @@ ENV HOME=/tmp/home \
     NO_COLOR=1
 
 LABEL org.opencontainers.image.title="atlas-workspace" \
-      atlas.image.version="1"
+      atlas.image.version="2"
 
 USER 10001:10001
 WORKDIR /workspace

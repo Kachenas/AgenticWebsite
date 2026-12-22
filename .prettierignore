@@ -3,6 +3,7 @@ dist/
 coverage/
 .turbo/
 storage/
+backups/
 pnpm-lock.yaml
 # Source-of-truth documents are maintained by hand; do not reformat.
 PROJECT.md

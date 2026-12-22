@@ -525,6 +525,16 @@ try {
   const stopped = await workspaces.reconcile();
   if (stopped.length > 0)
     app.log.warn({ workspaceIds: stopped }, "workspaces without a running container");
+  // Containers of workspaces already recorded as destroyed are removed (audited); unknown ones
+  // are only reported (Phase 11).
+  const orphans = await workspaces.cleanupOrphans();
+  if (orphans.removed.length > 0)
+    app.log.warn({ workspaceIds: orphans.removed }, "removed containers of destroyed workspaces");
+  if (orphans.unknown.length > 0)
+    app.log.warn(
+      { workspaceIds: orphans.unknown },
+      "Atlas workspace containers with no record in this database were left alone",
+    );
 } catch (error) {
   app.log.warn({ err: error }, "workspace reconciliation skipped (is Docker running?)");
 }

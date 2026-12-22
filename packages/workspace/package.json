@@ -21,7 +21,8 @@
     "lint": "eslint .",
     "test": "vitest run --project unit",
     "test:integration": "vitest run --project integration",
-    "clean": "rm -rf dist coverage .turbo"
+    "clean": "rm -rf dist coverage .turbo",
+    "scan:secrets": "node dist/scan-repo-cli.js"
   },
   "dependencies": {
     "@atlas/contracts": "workspace:*",

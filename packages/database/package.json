@@ -26,7 +26,9 @@
     "test:integration": "vitest run --project integration",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node --env-file-if-exists=../../.env dist/migrate-cli.js",
-    "clean": "rm -rf dist coverage .turbo"
+    "clean": "rm -rf dist coverage .turbo",
+    "db:backup": "node --env-file-if-exists=../../.env dist/backup-cli.js backup",
+    "db:restore": "node --env-file-if-exists=../../.env dist/backup-cli.js restore"
   },
   "dependencies": {
     "@atlas/contracts": "workspace:*",

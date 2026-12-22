@@ -11,6 +11,8 @@ coverage/
 
 # Atlas local runtime data (workspaces, artifacts, logs) — never tracked
 storage/
+# Database and storage backups (pnpm db:backup); may contain project data.
+backups/
 
 # Environment and secrets — only .env.example is tracked
 .env

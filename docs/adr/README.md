@@ -23,6 +23,7 @@ An ADR that changes an approved decision in `PROJECT.md` §2 needs human approva
 | [013](./ADR-013-3d-office-and-asset-pipeline.md)        | The 3D office, its asset pipeline, and state-driven avatars        | Accepted |
 | [014](./ADR-014-observability-budgets-evaluations.md)   | Observability, budgets, and agent evaluations                      | Accepted |
 | [015](./ADR-015-website-factory-templates.md)           | Website factory, templates, and delivery packages                  | Accepted |
+| [016](./ADR-016-reliability-security-hardening.md)      | Reliability and security hardening                                 | Proposed |
 
 Decisions still to be recorded (from ARCHITECTURE.md §16 and the Phase 0 review):
 

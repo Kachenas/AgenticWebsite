@@ -350,7 +350,7 @@ Use PostgreSQL and Drizzle. UUID primary keys are recommended. Use UTC timestamp
 | `model_usage` | id, agent_run_id, provider, model, input_tokens, output_tokens, cached_tokens, estimated_cost, pricing_version |
 | `audit_logs` | id, project_id, actor_type, actor_id, action, target_type, target_id, metadata, created_at |
 
-Implemented so far (migrations `0000`–`0008`): all tables above except `users` and `project_members` (single local owner, ADR-011). Additional tables: `workflow_events` and `task_events` (timelines, with a `sequence` per stream), `defects` and `qa_loops` (ADR-010), `trace_spans`, `component_heartbeats`, `evaluation_runs`, and `evaluation_results` (ADR-014), and `deliveries` (ADR-015). `projects.budget_usd` holds a per-project budget; `projects.template_*` the template from the approved plan and `workspaces.scaffold` the scaffold commit (ADR-015); `agent_runs` and `tool_calls` record their `trace_id`, and runs their owning `instance_id` and `last_activity_at`. `tasks` has `kind` (`work` | `defect`); `tool_calls` records every tool call, allowed or denied (ADR-009). Actors are recorded as `(type, id)` pairs.
+Implemented so far (migrations `0000`–`0009`): all tables above except `users` and `project_members` (single local owner, ADR-011). Additional tables: `workflow_events` and `task_events` (timelines, with a `sequence` per stream), `defects` and `qa_loops` (ADR-010), `trace_spans`, `component_heartbeats`, `evaluation_runs`, and `evaluation_results` (ADR-014), and `deliveries` (ADR-015). `projects.budget_usd` holds a per-project budget; `projects.template_*` the template from the approved plan and `workspaces.scaffold` the scaffold commit (ADR-015); `workspaces.files_purged_at` an owner-confirmed file deletion (ADR-016); `agent_runs` and `tool_calls` record their `trace_id`, and runs their owning `instance_id` and `last_activity_at`. `tasks` has `kind` (`work` | `defect`); `tool_calls` records every tool call, allowed or denied (ADR-009). Actors are recorded as `(type, id)` pairs.
 
 ### 8.2 Constraints and indexes
 
@@ -566,6 +566,8 @@ Prompts are not security controls.
 
 Implemented (ADR-009): `ToolExecutor` checks every call against persisted state (allowlist, `canModifySource`, run and task assignment, workspace ownership, tool-call limit) and records it in `tool_calls`; calls that cannot be recorded fail closed.
 
+Hardening (ADR-016): the command policy also checks paths hidden in `--flag=value` arguments and refuses output-writing options of read-only tools, git helper programs, and taking over another task's branch; git hooks never run (`core.hooksPath=/dev/null` in the image); provisioning is serialised per workspace with an advisory lock; files changed by developer runs and every delivered tree are scanned for credentials (tasks are blocked and deliveries refused on a finding); workspace files are deleted only by an owner-confirmed, audited purge run in a throwaway no-network container; containers of destroyed workspaces are removed at startup. Every API route is covered by an automated authentication test.
+
 ## 12. Agent definition contract
 
 Each agent definition should contain:
@@ -659,7 +661,7 @@ Each ADR should include:
 - Consequences.
 - Date/status.
 
-Recorded so far (see `docs/adr/README.md`): ADR-001 baseline stack; ADR-002 monorepo conventions; ADR-003 PostgreSQL host port; ADR-004 persistence conventions; ADR-005 storage adapter; ADR-006 agent execution and provider adapter; ADR-007 LangGraph planning workflow; ADR-008 tasks, delegation, and agent registry; ADR-009 workspace broker, Docker isolation, and coding runtime (Claude Agent SDK); ADR-010 QA browser, defects, and feedback loop; ADR-011 local owner authentication; ADR-012 realtime event delivery and the office; ADR-013 3D office and asset pipeline; ADR-014 observability, budgets, and agent evaluations; ADR-015 website factory, templates, and delivery packages.
+Recorded so far (see `docs/adr/README.md`): ADR-001 baseline stack; ADR-002 monorepo conventions; ADR-003 PostgreSQL host port; ADR-004 persistence conventions; ADR-005 storage adapter; ADR-006 agent execution and provider adapter; ADR-007 LangGraph planning workflow; ADR-008 tasks, delegation, and agent registry; ADR-009 workspace broker, Docker isolation, and coding runtime (Claude Agent SDK); ADR-010 QA browser, defects, and feedback loop; ADR-011 local owner authentication; ADR-012 realtime event delivery and the office; ADR-013 3D office and asset pipeline; ADR-014 observability, budgets, and agent evaluations; ADR-015 website factory, templates, and delivery packages; ADR-016 reliability and security hardening (proposed).
 
 Record decisions such as:
 - Selecting LangGraph.js.

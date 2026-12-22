@@ -202,3 +202,11 @@ export {
   type DeliveryRow,
   type ProjectTemplateRow,
 } from "./repositories/factory.js";
+export {
+  createBackup,
+  restoreBackup,
+  tableRowCounts,
+  type BackupManifest,
+  type BackupOptions,
+  type RestoreOptions,
+} from "./backup.js";

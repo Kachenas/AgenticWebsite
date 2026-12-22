@@ -49,6 +49,8 @@ declare module "fastify" {
   interface FastifyInstance {
     /** Present when realtime is enabled (ADR-012). */
     realtime?: { gateway: RealtimeGateway; publisher: EventPublisher };
+    /** Every registered route (method and path), for the authorization review (Phase 11). */
+    routeTable: { method: string; url: string }[];
   }
   interface FastifyRequest {
     /** Caller-supplied `x-correlation-id` when valid, otherwise the request id. */
@@ -141,6 +143,13 @@ export async function buildApp(
   });
 
   app.decorateRequest("correlationId", "");
+  const routeTable: { method: string; url: string }[] = [];
+  app.decorate("routeTable", routeTable);
+  app.addHook("onRoute", (route) => {
+    for (const method of [route.method].flat()) {
+      if (method !== "HEAD") routeTable.push({ method, url: route.url });
+    }
+  });
 
   app.addHook("onRequest", async (request, reply) => {
     const header = request.headers["x-correlation-id"];

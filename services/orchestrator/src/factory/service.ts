@@ -56,6 +56,7 @@ import {
   WORKTREES_DIR,
   commitWorktree,
   ensureRepository,
+  scanForSecrets,
   taskBranchName,
   type WorkspaceProvider,
 } from "@atlas/workspace";
@@ -644,6 +645,17 @@ export class WebsiteFactory {
       );
       if (stopped()) throw new BuildFailure("interrupted", "Atlas stopped during the build");
 
+      // Secrets must not leave the workspace (Phase 11): refuse to package them.
+      const secrets = await scanForSecrets(provider, workspace.id, REPO_DIR, head);
+      if (secrets.length > 0) {
+        throw new BuildFailure(
+          "secrets_detected",
+          `Possible secrets in the delivered source; remove them first: ${secrets
+            .slice(0, 10)
+            .map((f) => `${f.path}:${String(f.line)} (${f.rule})`)
+            .join(", ")}${secrets.length > 10 ? ", …" : ""}`,
+        );
+      }
       const archive = await this.sourceArchive(provider, workspace.id, head, row.id);
       const project = await getProjectTemplate(db, row.projectId);
       const projectName = project?.name ?? "Website";

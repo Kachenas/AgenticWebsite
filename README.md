@@ -4,7 +4,7 @@ A local-first, agentic website-development system: **Atlas Engine** (projects, w
 tools, isolated workspaces, events, approvals) and **Atlas Office** (management dashboard and a
 3D office that visualizes real agent state).
 
-> **Current phase:** 11 — Reliability and security hardening (next).
+> **Current phase:** 11 — Reliability and security hardening (implemented; ADR-016 proposed).
 > Phases 0–10 are complete: planning with the Project Manager, tasks and specialist agents,
 > isolated developer workspaces, independent QA with a bounded fix loop, the realtime office
 > dashboard, the 3D office, observability with budgets and agent evaluations, and website
@@ -148,26 +148,44 @@ After editing a template, run `pnpm templates verify` (and `-- --write` to re-pi
 hash; bump its version if behaviour changed). `pnpm templates scaffold <id> <dir>` writes a
 scaffold locally. See ADR-015.
 
+### Hardening, backups, and scans (Phase 11)
+
+Failure handling and permission enforcement are tested against adversarial cases; see
+[docs/security/hardening-report.md](./docs/security/hardening-report.md).
+
+- **Backups:** `pnpm db:backup` writes the database, `storage/`, and a checksummed manifest to
+  `backups/` (gitignored); `pnpm db:restore -- <dir> --target <database>` restores into a new
+  database and verifies every table's row count. See
+  [docs/security/backup-restore.md](./docs/security/backup-restore.md).
+- **Secrets:** a developer run that commits a credential is blocked for review, and deliveries
+  containing one are refused. `pnpm security:secrets` scans this repository;
+  `pnpm security:scan` also runs `pnpm audit --audit-level high`.
+- **Cleanup:** after destroying a workspace's container, `POST /workspaces/:id/purge` with
+  `{ "confirm": "<workspace id>" }` deletes its files (owner only, audited). Containers left
+  behind by destroyed workspaces are removed at startup.
+
 ## Commands
 
-| Command                        | What it does                                                         |
-| ------------------------------ | -------------------------------------------------------------------- |
-| `pnpm build`                   | Build all workspaces (Turborepo, dependency-ordered)                 |
-| `pnpm typecheck`               | Strict TypeScript check of every workspace                           |
-| `pnpm lint`                    | Type-aware ESLint across workspaces                                  |
-| `pnpm test`                    | Vitest unit tests (no infrastructure needed)                         |
-| `pnpm test:integration`        | Integration tests against PostgreSQL/Redis (`infra:up` first)        |
-| `pnpm test:e2e`                | Office in a real browser against the API (builds the office; Docker) |
-| `pnpm eval`                    | Run agent evaluation suites offline and store the results            |
-| `pnpm templates`               | Website templates: `list`, `verify [--write]`, `scaffold <id> <dir>` |
-| `pnpm format`                  | Format with Prettier                                                 |
-| `pnpm format:check`            | Verify formatting                                                    |
-| `pnpm check`                   | typecheck + lint + test + format check (pre-commit gate)             |
-| `pnpm clean`                   | Remove build output                                                  |
-| `pnpm infra:up` / `infra:down` | Start/stop PostgreSQL and Redis (data kept in named volumes)         |
-| `pnpm db:generate`             | Generate a SQL migration after editing the Drizzle schema            |
-| `pnpm db:migrate`              | Apply pending migrations to `DATABASE_URL`                           |
-| `pnpm dev:api`                 | Run the API with reload                                              |
+| Command                         | What it does                                                         |
+| ------------------------------- | -------------------------------------------------------------------- |
+| `pnpm build`                    | Build all workspaces (Turborepo, dependency-ordered)                 |
+| `pnpm typecheck`                | Strict TypeScript check of every workspace                           |
+| `pnpm lint`                     | Type-aware ESLint across workspaces                                  |
+| `pnpm test`                     | Vitest unit tests (no infrastructure needed)                         |
+| `pnpm test:integration`         | Integration tests against PostgreSQL/Redis (`infra:up` first)        |
+| `pnpm test:e2e`                 | Office in a real browser against the API (builds the office; Docker) |
+| `pnpm eval`                     | Run agent evaluation suites offline and store the results            |
+| `pnpm templates`                | Website templates: `list`, `verify [--write]`, `scaffold <id> <dir>` |
+| `pnpm db:backup` / `db:restore` | Back up or restore the database and storage (verified)               |
+| `pnpm security:scan`            | Repository secret scan and dependency audit (high and above)         |
+| `pnpm format`                   | Format with Prettier                                                 |
+| `pnpm format:check`             | Verify formatting                                                    |
+| `pnpm check`                    | typecheck + lint + test + format check (pre-commit gate)             |
+| `pnpm clean`                    | Remove build output                                                  |
+| `pnpm infra:up` / `infra:down`  | Start/stop PostgreSQL and Redis (data kept in named volumes)         |
+| `pnpm db:generate`              | Generate a SQL migration after editing the Drizzle schema            |
+| `pnpm db:migrate`               | Apply pending migrations to `DATABASE_URL`                           |
+| `pnpm dev:api`                  | Run the API with reload                                              |
 
 Run a command in one workspace: `pnpm --filter @atlas/contracts test`.
 
@@ -240,6 +258,7 @@ New packages are added only when they have a real consumer (ARCHITECTURE.md §3)
 | GET    | `/projects/:projectId/workspaces`              | Workspace history                                                                |
 | GET    | `/workspaces/:workspaceId`                     | Workspace with live container state and disk usage                               |
 | POST   | `/workspaces/:workspaceId/destroy`             | Remove the container (files are kept); 409 while a run uses it                   |
+| POST   | `/workspaces/:workspaceId/purge`               | Delete a destroyed workspace's files `{ confirm: workspaceId }` (owner, audited) |
 | POST   | `/tasks/:taskId/execute`                       | Run the Full-stack Developer on a `ready` task → 202 `{ agentRunId }`            |
 | POST   | `/agent-runs/:runId/cancel`                    | Cancel a developer run; uncommitted work stays on the task branch                |
 | GET    | `/agent-runs/:runId/tool-calls`                | Every tool call of a run (allowed or denied), with redacted summaries            |

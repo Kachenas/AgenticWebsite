@@ -48,6 +48,7 @@ These decisions are the initial source of truth. Change them only through a docu
 | Realtime delivery | Durable event tables as the outbox; Socket.IO notifications; clients re-fetch authoritative state (ADR-012) |
 | Observability and budgets | Traces from request to tool call stored in PostgreSQL, OTLP export and LangSmith opt-in; component heartbeats and stuck-run detection; per-project budgets refusing new work when exhausted; replayable, stored agent evaluations (ADR-014) |
 | Website templates and delivery | Repository `templates/` with validated manifests; dependency-free Vue 3 sites (vendored runtime) that build offline in workspaces; the Project Manager selects an approved, buildable template with the plan; reproducible scaffolds with a template lock separating base from project files; delivery packages with source, documents, QA evidence, check results, and known limitations (ADR-015) |
+| Reliability and security hardening | Narrowed command policy and no git hooks in workspaces; credential scanning blocks tasks and deliveries; owner-confirmed, audited workspace purge and orphan cleanup; tested backup/restore through the database container's own tools; route-enumeration authentication test; `pnpm security:scan` (ADR-016, proposed) |
 | 3D office | Lazy-loaded Three.js scene with an orthographic isometric camera; code-generated, committed glTF assets with validated naming conventions; avatar state derived only from persisted agent runs; floor-plan fallback (ADR-013) |
 
 ### 2.1 Decision boundaries
@@ -178,6 +179,8 @@ Coding agents can execute code and must be treated as untrusted workloads.
 - Treat repository files, webpages, package scripts, and user-provided content as untrusted data; they may contain prompt injection.
 - Record every privileged action in an audit log.
 - Docker is useful isolation for development but is not a complete security boundary against hostile code. Consider VM-backed sandboxing before running untrusted external projects at scale.
+
+Hardening status (Phase 11, ADR-016): workspace file deletion is an owner-confirmed, audited purge; credentials written by agents are detected before review and before delivery; backups (`pnpm db:backup` / `db:restore`) are tested; every API route is covered by an automated authentication test. Findings, evidence, and residual risks are in `docs/security/hardening-report.md`.
 
 ## 10. Definition of done
 

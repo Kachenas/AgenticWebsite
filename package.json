@@ -14,6 +14,8 @@
     "infra:logs": "docker compose logs -f",
     "db:generate": "turbo run db:generate --filter=@atlas/database",
     "db:migrate": "turbo run db:migrate --filter=@atlas/database",
+    "db:backup": "turbo run build --filter=@atlas/database && pnpm --filter @atlas/database db:backup",
+    "db:restore": "turbo run build --filter=@atlas/database && pnpm --filter @atlas/database db:restore",
     "dev:api": "turbo run dev --filter=@atlas/api",
     "dev:office": "turbo run dev --filter=@atlas/office",
     "build": "turbo run build",
@@ -27,7 +29,10 @@
     "test:integration": "turbo run test:integration --continue",
     "test:e2e": "turbo run build --filter=@atlas/office && turbo run test:e2e --filter=@atlas/api",
     "eval": "turbo run build --filter=@atlas/evaluations... && pnpm --filter @atlas/evaluations eval",
-    "templates": "turbo run build --filter=@atlas/templates... && pnpm --filter @atlas/templates templates"
+    "templates": "turbo run build --filter=@atlas/templates... && pnpm --filter @atlas/templates templates",
+    "security:secrets": "turbo run build --filter=@atlas/workspace && pnpm --filter @atlas/workspace scan:secrets",
+    "security:audit": "pnpm audit --audit-level high",
+    "security:scan": "pnpm security:secrets && pnpm security:audit"
   },
   "devDependencies": {
     "prettier": "^3.10.3",

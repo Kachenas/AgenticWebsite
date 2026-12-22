@@ -125,7 +125,7 @@ const developerScript =
     };
   };
 
-function stack(options: { fixes: boolean; config?: Partial<QaConfig> }) {
+function stack(options: { fixes: boolean; config?: Partial<QaConfig>; planDelayMs?: number }) {
   const developer = new DeveloperExecutionService({
     db,
     documents,
@@ -142,7 +142,10 @@ function stack(options: { fixes: boolean; config?: Partial<QaConfig> }) {
     },
     logger: silent,
   });
-  const planner = new FakeProvider([], { fallback: { output: PLAN } });
+  const planner = new FakeProvider([], {
+    fallback: { output: PLAN },
+    ...(options.planDelayMs ? { delayMs: options.planDelayMs } : {}),
+  });
   const qa = new QaService({
     db,
     documents,
@@ -382,6 +385,39 @@ describe("QA verification and defects", () => {
       expect((await listTaskEvents(db, taskId)).map((e) => e.eventType)).toContain(
         "task.escalated",
       );
+    },
+  );
+
+  it(
+    "a shutdown mid-run fails the run as interrupted, and a restarted service settles the loop (Phase 11)",
+    { timeout: 300_000 },
+    async () => {
+      const { taskId } = await projectInReview(true);
+      const first = stack({ fixes: true, planDelayMs: 5_000 });
+      const { agentRunId, qaLoopId } = await first.qa.start(
+        taskId,
+        { autoFix: true, replan: false },
+        ctx,
+      );
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await first.qa.shutdown();
+      const run = await getAgentRun(db, agentRunId);
+      expect(run?.status).toBe("failed");
+      expect(run?.error).toMatchObject({ failureClass: "interrupted", retryable: true });
+      expect(await first.qa.getLoop(qaLoopId!)).toMatchObject({ status: "active" });
+
+      // A new process: nothing in memory, the loop is advanced from persisted state.
+      const second = stack({ fixes: true });
+      expect(await second.qa.recover()).toContain(qaLoopId);
+      await second.qa.idle();
+      const loop = await second.qa.getLoop(qaLoopId!);
+      expect(["passed", "escalated"]).toContain(loop?.status);
+      const runs = await db
+        .select({ status: schema.agentRuns.status })
+        .from(schema.agentRuns)
+        .where(eq(schema.agentRuns.taskId, taskId));
+      // Nothing is left running.
+      expect(runs.every((r) => ["completed", "failed", "cancelled"].includes(r.status))).toBe(true);
     },
   );
 

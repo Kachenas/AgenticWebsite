@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { lstat, mkdir, realpath } from "node:fs/promises";
+import { lstat, mkdir, realpath, rm } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -336,6 +336,63 @@ export class LocalDockerWorkspaceProvider implements WorkspaceProvider {
     if (result.exitCode !== 0 && !/No such container/i.test(result.stderr)) {
       throw new WorkspaceError("provider_error", "Removing the workspace container failed");
     }
+  }
+
+  async purgeFiles(workspaceId: string): Promise<boolean> {
+    const name = containerName(workspaceId);
+    if ((await this.inspectState(name)) !== "missing") {
+      throw new WorkspaceError("invalid_input", "Remove the workspace container before its files");
+    }
+    let rootReal: string;
+    try {
+      rootReal = await realpath(this.workspaceRoot);
+    } catch {
+      return false;
+    }
+    const dir = path.join(rootReal, workspaceId.toLowerCase());
+    const stat = await lstat(dir).catch(() => null);
+    if (!stat) return false;
+    if (stat.isSymbolicLink() || !stat.isDirectory() || !isWithin(rootReal, await realpath(dir))) {
+      throw new WorkspaceError("invalid_input", "Workspace directory is not a plain directory");
+    }
+    if (/[,"'\n\r=]/.test(dir)) {
+      throw new WorkspaceError("invalid_input", "Workspace directory path is not supported");
+    }
+    await this.ensureImage();
+    // Files may belong to the container user, so they are deleted by a throwaway container with
+    // the same user, no network, and only this directory mounted.
+    const purge = await this.cli(
+      [
+        "run",
+        "--rm",
+        "--network",
+        "none",
+        "--user",
+        this.user,
+        "--cap-drop",
+        "ALL",
+        "--security-opt",
+        "no-new-privileges",
+        "--read-only",
+        "--label",
+        `${MANAGED_LABEL}-purge=true`,
+        "--mount",
+        `type=bind,source=${dir},target=/purge`,
+        "--entrypoint",
+        "find",
+        this.image,
+        "/purge",
+        "-mindepth",
+        "1",
+        "-delete",
+      ],
+      300_000,
+    );
+    if (purge.exitCode !== 0) {
+      throw new WorkspaceError("provider_error", "Deleting the workspace files failed");
+    }
+    await rm(dir, { recursive: true, force: true });
+    return true;
   }
 
   /** Workspace ids of every Atlas-managed container, for reconciliation and cleanup. */

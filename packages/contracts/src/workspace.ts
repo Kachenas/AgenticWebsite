@@ -60,8 +60,14 @@ export const workspaceSchema = z.strictObject({
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
   destroyedAt: z.iso.datetime().nullable(),
+  /** When the workspace's files were deleted (owner-confirmed purge); null while they exist. */
+  filesPurgedAt: z.iso.datetime().nullable(),
 });
 export type Workspace = z.infer<typeof workspaceSchema>;
+
+/** `POST /workspaces/:workspaceId/purge`: type the workspace id to confirm (irreversible). */
+export const purgeWorkspaceInputSchema = z.strictObject({ confirm: z.uuid() });
+export type PurgeWorkspaceInput = z.infer<typeof purgeWorkspaceInputSchema>;
 
 export const workspaceRuntimeStateSchema = z.enum(["running", "stopped", "missing"]);
 export type WorkspaceRuntimeState = z.infer<typeof workspaceRuntimeStateSchema>;

@@ -29,6 +29,13 @@ export interface WorkspaceProvider {
   killProcesses(workspaceId: string): Promise<void>;
   /** Remove the execution environment. Workspace files are kept. Idempotent. */
   destroy(workspaceId: string): Promise<void>;
+  /**
+   * Delete a workspace's files (irreversible). The environment must already be removed. Returns
+   * false when there was nothing to delete. Callers gate this behind owner approval (Phase 11).
+   */
+  purgeFiles(workspaceId: string): Promise<boolean>;
+  /** Workspace ids of every environment this provider manages, for reconciliation. */
+  listManaged(): Promise<string[]>;
 }
 
 export interface CreateWorkspaceInput {

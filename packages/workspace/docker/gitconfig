@@ -5,6 +5,8 @@
 	defaultBranch = main
 [core]
 	fsmonitor = false
+	# Never run hooks: a task could plant one that Atlas's own git commands would execute.
+	hooksPath = /dev/null
 [safe]
 	directory = *
 [protocol]

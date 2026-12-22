@@ -266,6 +266,20 @@ describe("website factory", () => {
     expect(audit.map((e) => e.action)).toContain("template.scaffolded");
   });
 
+  it("concurrent scaffold requests produce one scaffold commit and one audit (Phase 11)", async () => {
+    const { projectId } = await approvedProject("Twice", "vue-marketing");
+    const results = await Promise.all([
+      factory.scaffold(projectId, { runChecks: false }, ctx),
+      factory.scaffold(projectId, { runChecks: false }, ctx),
+      factory.scaffold(projectId, { runChecks: false }, ctx),
+    ]);
+    expect(new Set(results.map((r) => r.commit)).size).toBe(1);
+    const workspaceId = (await factory.projectTemplate(projectId))?.workspaceId ?? "";
+    expect(await git(workspaceId, ["-C", REPO_DIR, "rev-list", "--count", "HEAD"])).toBe("2");
+    const audit = await listAuditForTarget(db, { targetType: "workspace", targetId: workspaceId });
+    expect(audit.filter((a) => a.action === "template.scaffolded")).toHaveLength(1);
+  });
+
   it("refuses to scaffold a project without a selected template", async () => {
     const { projectId } = await approvedProject("No template", null);
     await expect(factory.scaffold(projectId, { runChecks: false }, ctx)).rejects.toMatchObject({
@@ -512,6 +526,35 @@ describe("website factory", () => {
     expect(delivery?.report?.qa.acceptance).toEqual([{ criterion: "T1 works", result: "pass" }]);
     expect(delivery?.report?.knownLimitations.join("\n")).not.toMatch(/QA ran on commit/);
   }, 240_000);
+
+  it("blocks a task that commits a secret and refuses to deliver it (Phase 11)", async () => {
+    const { projectId, t1 } = await approvedProject("Leaky", "vue-marketing");
+    // Assembled at runtime so the test file itself contains no credential.
+    const leaked = `AKIA${"Q".repeat(16)}`;
+    const service = developer(async ({ call }) => {
+      await call("workspace.write_file", {
+        path: "src/config.js",
+        content: `export const storage = { accessKeyId: "${leaked}" };\n`,
+      });
+      return devOutput(["src/config.js"]);
+    });
+    await service.start(t1.id, ctx);
+    await service.idle();
+    const task = await tasks.getTask(t1.id);
+    expect(task?.status).toBe("blocked");
+    const events = await tasks.listEvents(t1.id);
+    const reason = JSON.stringify(events.at(-1)?.payload);
+    expect(reason).toContain("src/config.js:1 aws-access-key-id");
+    expect(reason).not.toContain(leaked);
+
+    const started = await factory.createDelivery(projectId, { taskId: t1.id }, ctx);
+    await factory.idle();
+    const delivery = await factory.getDelivery(started.id);
+    expect(delivery).toMatchObject({ status: "failed", packageArtifactId: null });
+    expect(delivery?.error?.code).toBe("secrets_detected");
+    expect(delivery?.error?.message).toContain("src/config.js:1 (aws-access-key-id)");
+    expect(delivery?.error?.message).not.toContain(leaked);
+  });
 
   it("fails deliveries left building by a stopped process", async () => {
     const { projectId } = await approvedProject("Restarted", "vue-marketing");

@@ -80,6 +80,7 @@ export function toWorkspaceDto(row: WorkspaceRow): Workspace {
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     destroyedAt: row.destroyedAt?.toISOString() ?? null,
+    filesPurgedAt: row.filesPurgedAt?.toISOString() ?? null,
   };
 }
 
@@ -98,12 +99,23 @@ export class WorkspaceService {
 
   /** Return the project's live workspace with a running container, creating it if needed. */
   async ensureForProject(projectId: string, ctx: WorkspaceContext): Promise<WorkspaceRow> {
-    const row = await this.claimRow(projectId, ctx);
-    if (row.status === "ready" && row.image === this.config.image) {
-      const status = await this.provider.getStatus(row.id);
-      if (status.state === "running") return row;
-    }
-    return this.provision(row, ctx);
+    const claimed = await this.claimRow(projectId, ctx);
+    if (await this.isRunning(claimed)) return claimed;
+    // Concurrent requests (in this process or another) must not start the same container twice:
+    // provisioning is serialised per workspace by a transaction-scoped advisory lock.
+    return this.db.transaction(async (tx) => {
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended(${`workspace:${claimed.id}`}, 0))`,
+      );
+      const row = (await getWorkspace(this.db, claimed.id)) ?? claimed;
+      if (await this.isRunning(row)) return row;
+      return this.provision(row, ctx);
+    });
+  }
+
+  private async isRunning(row: WorkspaceRow): Promise<boolean> {
+    if (row.status !== "ready" || row.image !== this.config.image) return false;
+    return (await this.provider.getStatus(row.id)).state === "running";
   }
 
   async get(id: string): Promise<WorkspaceRow | null> {
@@ -172,6 +184,120 @@ export class WorkspaceService {
       return result;
     });
     return toWorkspaceDto(updated ?? row);
+  }
+
+  /**
+   * Delete a destroyed workspace's files (Phase 11). Irreversible, so it needs the owner, a typed
+   * confirmation (the workspace id), no active run or delivery, and the container already removed.
+   * The request and the result are both audited; the row and its history are kept.
+   */
+  async purge(id: string, confirm: string, ctx: WorkspaceContext): Promise<Workspace> {
+    if (confirm !== id) {
+      throw new WorkspaceCommandError("conflict", "Confirmation does not match the workspace id");
+    }
+    const row = await this.db.transaction(async (tx) => {
+      const current = await getWorkspaceForUpdate(tx, id);
+      if (!current) throw new WorkspaceCommandError("not_found", "Workspace not found");
+      if (current.filesPurgedAt) return { current, already: true };
+      if (current.status !== "destroyed" && current.status !== "failed") {
+        throw new WorkspaceCommandError(
+          "conflict",
+          "Destroy the workspace container first; files are deleted only afterwards",
+        );
+      }
+      const [building] = await tx
+        .select({ id: schema.deliveries.id })
+        .from(schema.deliveries)
+        .where(and(eq(schema.deliveries.workspaceId, id), eq(schema.deliveries.status, "building")))
+        .limit(1);
+      if (building) {
+        throw new WorkspaceCommandError(
+          "conflict",
+          "A delivery is being built from this workspace",
+        );
+      }
+      await recordAudit(tx, {
+        projectId: current.projectId,
+        actor: ctx.actor,
+        action: "workspace.purge_requested",
+        targetType: "workspace",
+        targetId: id,
+        metadata: { status: current.status, rootPath: current.rootPath },
+        correlationId: ctx.correlationId,
+      });
+      return { current, already: false };
+    });
+    if (row.already) return toWorkspaceDto(row.current);
+
+    let removed: boolean;
+    try {
+      removed = await this.provider.purgeFiles(id);
+    } catch (error) {
+      await recordAudit(this.db, {
+        projectId: row.current.projectId,
+        actor: ctx.actor,
+        action: "workspace.purge_failed",
+        targetType: "workspace",
+        targetId: id,
+        metadata: { message: error instanceof Error ? error.message : "unknown" },
+        correlationId: ctx.correlationId,
+      });
+      throw new WorkspaceCommandError(
+        "workspace_unavailable",
+        error instanceof WorkspaceError
+          ? error.message
+          : "The workspace files could not be deleted",
+      );
+    }
+    const updated = await this.db.transaction(async (tx) => {
+      const [next] = await tx
+        .update(schema.workspaces)
+        .set({ filesPurgedAt: new Date() })
+        .where(eq(schema.workspaces.id, id))
+        .returning();
+      await recordAudit(tx, {
+        projectId: row.current.projectId,
+        actor: ctx.actor,
+        action: "workspace.purged",
+        targetType: "workspace",
+        targetId: id,
+        metadata: { filesFound: removed },
+        correlationId: ctx.correlationId,
+      });
+      return next;
+    });
+    this.logger?.info({ workspaceId: id, filesFound: removed }, "workspace files purged");
+    return toWorkspaceDto(updated ?? row.current);
+  }
+
+  /**
+   * Remove containers Atlas already recorded as destroyed or failed (for example left behind by a
+   * crash between removing the container and updating the row). Containers with no record are
+   * reported, never removed: they may belong to another Atlas database on this machine.
+   */
+  async cleanupOrphans(): Promise<{ removed: string[]; unknown: string[] }> {
+    const removed: string[] = [];
+    const unknown: string[] = [];
+    for (const id of await this.provider.listManaged()) {
+      const row = await getWorkspace(this.db, id);
+      if (!row) {
+        unknown.push(id);
+        continue;
+      }
+      if (row.status !== "destroyed" && row.status !== "failed") continue;
+      await this.provider.destroy(id);
+      await recordAudit(this.db, {
+        projectId: row.projectId,
+        actor: { type: "system", id: "workspace-reconciler" },
+        action: "workspace.orphan_removed",
+        targetType: "workspace",
+        targetId: id,
+        metadata: { status: row.status },
+        correlationId: `reconcile-${id}`,
+      });
+      removed.push(id);
+    }
+    return { removed, unknown };
   }
 
   /**

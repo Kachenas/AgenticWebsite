@@ -98,16 +98,35 @@ installation needs an approval flow and egress proxy that do not exist yet.
 - **The token never reaches browser storage:** the office exchanges it once for an HttpOnly
   cookie. Rotating the token invalidates every session.
 
+## Reliability and security hardening (Phase 11, ADR-016)
+
+See the [hardening report](./hardening-report.md) for findings, evidence, and residual risks, and
+[backup-restore.md](./backup-restore.md) for the tested backup procedure.
+
+- **Tighter command policy.** Paths hidden in `--flag=value` arguments are checked; output options
+  of read-only tools, git helper programs, `git apply --directory`, and taking over another
+  task's branch are refused. Git hooks never run in workspaces (`core.hooksPath=/dev/null`).
+- **Secrets stop at the boundary.** Files changed by a developer run are scanned (the task is
+  blocked on a finding), and deliveries are refused when the source contains a credential.
+  Findings never include the value. `pnpm security:secrets` scans this repository.
+- **Safe cleanup.** Deleting workspace files is owner-only, needs the workspace id typed as
+  confirmation, and is audited before and after; leftover containers of destroyed workspaces are
+  removed at startup.
+- **Every route is tested.** A test enumerates the API's route table and requires 401 without or
+  with forged credentials and 403 for cross-origin cookie writes.
+- **Audit attribution.** Starting and cancelling agent runs are audited with the user.
+- **Scans:** `pnpm security:scan` (secrets and `pnpm audit --audit-level high`).
+
 ## Planned documents
 
-| Document                       | Phase                                 |
-| ------------------------------ | ------------------------------------- |
-| Threat model (engine + agents) | 1–2                                   |
-| Secrets & credential handling  | 2                                     |
-| Workspace isolation validation | 5 (above; automated tests)            |
-| Network egress policy          | 5 (none) → proxy with approvals later |
-| Prompt-injection test cases    | 4, 11                                 |
-| Backup/restore procedure       | 11                                    |
+| Document                       | Phase                                                        |
+| ------------------------------ | ------------------------------------------------------------ |
+| Threat model (engine + agents) | 1–2                                                          |
+| Secrets & credential handling  | 2                                                            |
+| Workspace isolation validation | 5 (above; automated tests)                                   |
+| Network egress policy          | 5 (none) → proxy with approvals later                        |
+| Prompt-injection test cases    | 4, 11 (evaluation suites; repository-content injection test) |
+| Backup/restore procedure       | 11 ([backup-restore.md](./backup-restore.md))                |
 
 ## Reporting
 

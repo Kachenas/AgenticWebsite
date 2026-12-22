@@ -446,11 +446,22 @@ export class QaService {
       });
     }
     try {
-      return await this.launch(
+      const execution = await this.launch(
         task,
         { replan: input.replan, preview: input.preview ?? null, loopId },
         ctx.correlationId,
       );
+      // Who started agent work is audited (Phase 11 review).
+      await recordAudit(db, {
+        projectId: task.projectId,
+        actor: ctx.actor,
+        action: "agent_run.started",
+        targetType: "agent_run",
+        targetId: execution.agentRunId,
+        metadata: { agentKey: QA_KEY, taskId, autoFix: input.autoFix },
+        correlationId: ctx.correlationId,
+      });
+      return execution;
     } catch (error) {
       if (loopId)
         await this.escalate(loopId, error instanceof Error ? error.message : "QA could not start");
@@ -458,7 +469,19 @@ export class QaService {
     }
   }
 
-  async cancelRun(runId: string): Promise<void> {
+  async cancelRun(runId: string, ctx?: { actor: Actor; correlationId: string }): Promise<void> {
+    const known = await getAgentRun(this.deps.db, runId);
+    if (ctx && known) {
+      await recordAudit(this.deps.db, {
+        projectId: known.projectId,
+        actor: ctx.actor,
+        action: "agent_run.cancel_requested",
+        targetType: "agent_run",
+        targetId: runId,
+        metadata: { agentKey: QA_KEY, status: known.status },
+        correlationId: ctx.correlationId,
+      });
+    }
     const entry = this.inFlight.get(runId);
     if (entry) {
       entry.reason = "cancelled";

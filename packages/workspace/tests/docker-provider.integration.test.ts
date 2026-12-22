@@ -245,6 +245,87 @@ describe("workspace session", () => {
   });
 });
 
+describe("hardening (Phase 11)", () => {
+  it("cannot reach the host machine, other containers, or DNS", async () => {
+    const probe = (host: string, port: number) =>
+      run([
+        "node",
+        "-e",
+        `require('net').connect(${String(port)},${JSON.stringify(host)}).on('connect',()=>process.exit(0)).on('error',e=>{console.log(e.code);process.exit(3)})`,
+      ]);
+    for (const [host, port] of [
+      ["host.docker.internal", 5442],
+      ["172.17.0.1", 5442],
+      ["192.168.65.254", 80],
+      ["10.0.0.1", 80],
+    ] as const) {
+      const result = await probe(host, port);
+      expect(result.exitCode, `${host}:${String(port)}`).toBe(3);
+    }
+    const dns = await run([
+      "node",
+      "-e",
+      "require('dns').lookup('registry.npmjs.org',e=>{console.log(e?e.code:'resolved');process.exit(e?3:0)})",
+    ]);
+    expect(dns.exitCode).toBe(3);
+    expect(dns.stdout).toMatch(/EAI_AGAIN|ENOTFOUND/);
+  });
+
+  it("never runs git hooks, even ones planted in the repository", async () => {
+    const hook = "#!/bin/sh\necho hooked > /workspace/HOOK_RAN\n";
+    for (const name of ["post-checkout", "pre-commit", "post-commit"]) {
+      await run([
+        "sh",
+        "-c",
+        `printf '${hook}' > /workspace/repo/.git/hooks/${name} && chmod +x /workspace/repo/.git/hooks/${name}`,
+      ]);
+    }
+    const worktree = await ensureTaskWorktree(provider, workspaceId, "atlas/task-hooks");
+    await run(["touch", `${worktree.root}/x.txt`]);
+    await run(["git", "-C", worktree.root, "add", "x.txt"]);
+    await run(["git", "-C", worktree.root, "commit", "-m", "x"]);
+    expect((await run(["git", "config", "--system", "core.hooksPath"])).stdout.trim()).toBe(
+      "/dev/null",
+    );
+    expect((await run(["ls", "/workspace/HOOK_RAN"])).exitCode).not.toBe(0);
+  });
+
+  it("refuses policy bypasses that hide a path inside a flag", async () => {
+    const worktree = await ensureTaskWorktree(provider, workspaceId, "atlas/task-bypass");
+    const session = new WorkspaceSession(provider, workspaceId, worktree.root, SESSION_LIMITS);
+    await session.writeFile("evil", "#!/bin/sh\n");
+    for (const argv of [
+      ["cp", "--target-directory=../../repo/.git/hooks", "evil"],
+      ["sort", "-o", "../../repo/.git/hooks/post-checkout", "evil"],
+      ["git", "diff", "--output=../../repo/.git/hooks/pre-commit"],
+    ]) {
+      expect((await session.runAgentCommand(argv)).decision.decision, argv.join(" ")).toBe("deny");
+    }
+    expect((await run(["ls", "/workspace/repo/.git/hooks/evil"])).exitCode).not.toBe(0);
+  });
+});
+
+describe("purging workspace files (Phase 11)", () => {
+  it("refuses while the container exists, then deletes only that workspace's files", async () => {
+    const id = randomUUID();
+    await provider.create({ workspaceId: id, projectId, limits: LIMITS });
+    await provider.execute(id, {
+      argv: ["sh", "-c", "mkdir -p /workspace/repo/deep && echo x > /workspace/repo/deep/f"],
+      timeoutMs: 10_000,
+      maxOutputBytes: 1_024,
+    });
+    await expect(provider.purgeFiles(id)).rejects.toThrow(/Remove the workspace container/);
+    await provider.destroy(id);
+    const neighbour = path.join(root, workspaceId, "repo");
+    expect(await provider.purgeFiles(id)).toBe(true);
+    const { stat } = await import("node:fs/promises");
+    await expect(stat(path.join(root, id))).rejects.toThrow();
+    // Other workspaces are untouched, and purging again is a no-op.
+    expect((await stat(neighbour)).isDirectory()).toBe(true);
+    expect(await provider.purgeFiles(id)).toBe(false);
+  });
+});
+
 describe("host directory safety", () => {
   it("refuses a workspace directory that is a symlink", async () => {
     const id = randomUUID();

@@ -537,6 +537,8 @@ export const workspaces = pgTable(
     /** Template scaffold committed on the repository's main branch (ADR-015). */
     scaffold: jsonb("scaffold").$type<ScaffoldRecord>(),
     destroyedAt: timestamptz("destroyed_at"),
+    /** Files deleted by an owner-confirmed purge (Phase 11); the row and audit history remain. */
+    filesPurgedAt: timestamptz("files_purged_at"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

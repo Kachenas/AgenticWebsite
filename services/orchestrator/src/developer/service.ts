@@ -29,6 +29,7 @@ import {
   getPgErrorDetails,
   getTask,
   listToolCalls,
+  recordAudit,
   recordModelUsage,
   schema,
   transitionAgentRun,
@@ -43,8 +44,10 @@ import { COMPONENTS, INSTANCE_ID, activeTraceIds, atlasMetrics } from "@atlas/ob
 import { ToolExecutor } from "@atlas/tools";
 import {
   WorkspaceError,
+  REPO_DIR,
   commitWorktree,
   ensureTaskWorktree,
+  scanForSecrets,
   taskBranchName,
   worktreeStatus,
   type TaskWorktree,
@@ -276,6 +279,17 @@ export class DeveloperExecutionService {
       throw error;
     }
 
+    // Who started agent work is audited (Phase 11 review).
+    await recordAudit(db, {
+      projectId: task.projectId,
+      actor: ctx.actor,
+      action: "agent_run.started",
+      targetType: "agent_run",
+      targetId: run.id,
+      metadata: { agentKey: DEVELOPER_KEY, taskId, branch },
+      correlationId: ctx.correlationId,
+    });
+
     const controller = new AbortController();
     const entry: InFlight = { controller, reason: null, promise: Promise.resolve() };
     entry.promise = observeRun(db, run, DEVELOPER_KEY, COMPONENTS.developer, () =>
@@ -297,7 +311,19 @@ export class DeveloperExecutionService {
   }
 
   /** Cancel a developer run. Work already written stays in the worktree. */
-  async cancel(runId: string): Promise<void> {
+  async cancel(runId: string, ctx?: { actor: Actor; correlationId: string }): Promise<void> {
+    const known = await getAgentRun(this.deps.db, runId);
+    if (ctx && known) {
+      await recordAudit(this.deps.db, {
+        projectId: known.projectId,
+        actor: ctx.actor,
+        action: "agent_run.cancel_requested",
+        targetType: "agent_run",
+        targetId: runId,
+        metadata: { agentKey: known.agentKey, status: known.status },
+        correlationId: ctx.correlationId,
+      });
+    }
     const entry = this.inFlight.get(runId);
     if (entry) {
       entry.reason = "cancelled";
@@ -616,6 +642,17 @@ export class DeveloperExecutionService {
       worktree,
       `atlas(${task.planKey ?? task.id}): ${task.title}\n\nAgent run: ${run.id}\nStatus: ${output.status}`,
     );
+    // Secrets must not leave the workspace (Phase 11): scan what this branch changed.
+    const secretFindings =
+      commit.changedFiles.length > 0
+        ? await scanForSecrets(
+            workspaces.provider,
+            workspace.id,
+            REPO_DIR,
+            commit.head,
+            commit.changedFiles,
+          )
+        : [];
     const toolCalls = await listToolCalls(db, run.id);
     // Compare the agent's claims with git; differences are recorded, never trusted.
     const claimed = new Set(output.deliverable.changedFiles);
@@ -631,6 +668,8 @@ export class DeveloperExecutionService {
       head: commit.head,
       changedFiles: commit.changedFiles,
       unreportedChanges: commit.changedFiles.filter((f) => !claimed.has(f)),
+      /** Possible credentials in changed files (path, line, rule; never the value). */
+      secretFindings,
       claimedButUnchanged: output.deliverable.changedFiles.filter((f) => !actual.has(f)),
       toolCalls: {
         total: toolCalls.length,
@@ -681,17 +720,26 @@ export class DeveloperExecutionService {
     }
 
     const to =
-      output.status === "completed" || output.status === "needs_review"
-        ? "in_review"
-        : output.status === "blocked"
-          ? "blocked"
-          : "failed";
+      secretFindings.length > 0
+        ? "blocked"
+        : output.status === "completed" || output.status === "needs_review"
+          ? "in_review"
+          : output.status === "blocked"
+            ? "blocked"
+            : "failed";
     const commitNote = commit.commit ? `commit ${commit.commit.slice(0, 12)}` : "no changes";
+    const secretNote =
+      secretFindings.length > 0
+        ? `; possible secrets committed (${secretFindings
+            .slice(0, 5)
+            .map((f) => `${f.path}:${String(f.line)} ${f.rule}`)
+            .join(", ")}) — remove them and rewrite the branch before review`
+        : "";
     await this.deps.tasks.transition(
       task.id,
       {
         to,
-        reason: `Developer run ${run.id} finished (${output.status}); ${commitNote} on ${worktree.branch}`,
+        reason: `Developer run ${run.id} finished (${output.status}); ${commitNote} on ${worktree.branch}${secretNote}`,
       },
       { actor: this.actor, correlationId },
     );

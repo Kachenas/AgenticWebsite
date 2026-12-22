@@ -114,4 +114,45 @@ describe("evaluateCommand", () => {
     expect(decision(["echo", ...Array.from({ length: 70 }, () => "x")])).toBe("deny");
     expect(decision(["echo", "x".repeat(5_000)])).toBe("deny");
   });
+
+  // Phase 11: bypass attempts found in review. Each would write outside the task worktree, run a
+  // helper program, or take over another task's branch (all still inside the container).
+  it.each([
+    [["cp", "--target-directory=../../repo/.git/hooks", "evil"], "outside"],
+    [["mv", "--target-directory=/etc", "x"], "outside"],
+    [["cp", "-t", "../../repo", "x"], "outside"],
+    [["mkdir", "--parents", "../other-task"], "outside"],
+    [["sort", "-o", "../../repo/.git/hooks/post-checkout", "x"], "output file"],
+    [["sort", "-o../x", "x"], "output file"],
+    [["sort", "--output=../x", "x"], "output file"],
+    [["uniq", "in.txt", "../../repo/.git/config"], "output file"],
+    [["find", ".", "-fls", "../x"], "-fls"],
+    [["git", "diff", "--output=../../repo/.git/hooks/pre-commit"], "output files"],
+    [["git", "log", "--output", "/tmp/x"], "output files"],
+    [["git", "apply", "--unsafe-paths", "--directory=../..", "p.diff"], "--directory"],
+    [["git", "apply", "--directory=../repo", "p.diff"], "--directory"],
+    [["git", "grep", "-Osh", "x"], "helper"],
+    [["git", "grep", "--open-files-in-pager=sh", "x"], "helper"],
+    [["git", "diff", "--ext-diff"], "helper"],
+    [["git", "checkout", "--ignore-other-worktrees", "atlas/task-t2"], "other tasks"],
+    [["git", "switch", "--ignore-other-worktrees", "main"], "other tasks"],
+  ])("denies the bypass %j", (argv, reason) => {
+    const result = evaluateCommand(argv);
+    expect(result.decision).toBe("deny");
+    expect(result.decision === "deny" ? result.reason : "").toContain(reason);
+  });
+
+  it("still allows the safe forms of those commands", () => {
+    for (const argv of [
+      ["sort", "-r", "names.txt"],
+      ["uniq", "-c", "names.txt"],
+      ["cp", "--recursive", "src", "backup"],
+      ["git", "diff", "--stat"],
+      ["git", "grep", "-n", "TODO"],
+      ["git", "apply", "--check", "p.diff"],
+      ["find", "src", "-name", "*.js"],
+    ]) {
+      expect(decision(argv), argv.join(" ")).toBe("allow");
+    }
+  });
 });

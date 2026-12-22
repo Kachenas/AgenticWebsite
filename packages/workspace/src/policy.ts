@@ -196,20 +196,58 @@ function evaluateGit(args: readonly string[]): PolicyDecision {
   }
   if (
     rest.some(
-      (a) => a === "--exec-path" || a.startsWith("--upload-pack") || a.startsWith("--exec="),
+      (a) =>
+        a === "--exec-path" ||
+        a.startsWith("--upload-pack") ||
+        a.startsWith("--exec=") ||
+        a === "-O" ||
+        (sub === "grep" && a.startsWith("-O")) ||
+        a.startsWith("--open-files-in-pager") ||
+        a.startsWith("--ext-diff") ||
+        a.startsWith("--textconv"),
     )
   ) {
     return deny(`git ${sub}: executing helper programs is not allowed`);
   }
+  // Options that write outside the worktree or take over another task's branch.
+  if (rest.some((a) => a === "--output" || a.startsWith("--output="))) {
+    return deny(`git ${sub}: writing output files is not allowed; read the output instead`);
+  }
+  if (sub === "apply" && rest.some((a) => a === "--unsafe-paths" || a.startsWith("--directory"))) {
+    return deny("git apply: --directory and --unsafe-paths are not allowed");
+  }
+  if (rest.some((a) => a === "--ignore-other-worktrees")) {
+    return deny(`git ${sub}: branches checked out by other tasks cannot be taken over`);
+  }
   return ALLOW;
 }
 
+/** Values of `--flag=value` options, which name paths hidden inside a flag. */
+function inlineValues(args: readonly string[]): string[] {
+  return args
+    .filter((a) => a.startsWith("--") && a.includes("="))
+    .map((a) => a.slice(a.indexOf("=") + 1));
+}
+
 function evaluateSimple(tool: string, args: readonly string[]): PolicyDecision {
-  if (tool === "find" && args.some((a) => /^-(exec|execdir|ok|okdir|delete|fprint.*)$/.test(a))) {
-    return deny("find: -exec, -ok, -delete, and -fprint are not allowed");
+  if (
+    tool === "find" &&
+    args.some((a) => /^-(exec|execdir|ok|okdir|delete|fprint.*|fls)$/.test(a))
+  ) {
+    return deny("find: -exec, -ok, -delete, -fls, and -fprint are not allowed");
+  }
+  // Read-only utilities that can still write a file.
+  if (
+    tool === "sort" &&
+    args.some((a) => a === "-o" || a.startsWith("-o") || a.startsWith("--output"))
+  ) {
+    return deny("sort: writing an output file is not allowed; read the output instead");
+  }
+  if (tool === "uniq" && args.filter((a) => !a.startsWith("-")).length > 1) {
+    return deny("uniq: writing an output file is not allowed; read the output instead");
   }
   if (FILE_MUTATING.has(tool)) {
-    const targets = args.filter((a) => !a.startsWith("-"));
+    const targets = [...args.filter((a) => !a.startsWith("-")), ...inlineValues(args)];
     if (targets.length === 0) return deny(`${tool}: a path is required`);
     const bad = targets.find(isProtectedPath);
     if (bad !== undefined) {

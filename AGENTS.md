@@ -339,7 +339,7 @@ Registered (`architecture-output.v1`); not executed yet (ADR-008).
 
 ### Implementation status
 
-Executable (ADR-009). Runs through a provider-neutral coding runtime (Claude Agent SDK adapter, or the offline fake) that can act only through Atlas tools. Implemented tools: `workspace.list_files`, `read_file`, `write_file`, `apply_patch`, `execute_command`, `run_tests`, `git_status`, `git_diff`; `workspace.create_branch` and `approval.request` are not available yet (the runtime creates the task branch). Work happens on `atlas/task-<key>` in an isolated container; Atlas commits the branch, stores an implementation report comparing claimed and actual changed files, and moves the task to `in_review` — never `completed`. Defect tasks (ADR-010) are fixed on the parent task's branch. When the project has an approved template, the runtime scaffolds it on `main` before the first task branch, and the developer receives the template, its project-specific paths, and its baseline checks as context; changes to base template files are reported as divergence in deliveries (ADR-015).
+Executable (ADR-009). Runs through a provider-neutral coding runtime (Claude Agent SDK adapter, or the offline fake) that can act only through Atlas tools. Implemented tools: `workspace.list_files`, `read_file`, `write_file`, `apply_patch`, `execute_command`, `run_tests`, `git_status`, `git_diff`; `workspace.create_branch` and `approval.request` are not available yet (the runtime creates the task branch). Work happens on `atlas/task-<key>` in an isolated container; Atlas commits the branch, stores an implementation report comparing claimed and actual changed files, and moves the task to `in_review` — never `completed`. Defect tasks (ADR-010) are fixed on the parent task's branch. When the project has an approved template, the runtime scaffolds it on `main` before the first task branch, and the developer receives the template, its project-specific paths, and its baseline checks as context; changes to base template files are reported as divergence in deliveries (ADR-015). Files a run changed are scanned for credentials; a finding blocks the task instead of sending it to review (ADR-016).
 
 ## 4.5 QA Engineer Agent
 
@@ -489,7 +489,7 @@ Do not expose raw unrestricted shell execution as a general-purpose tool. Provid
 | Staging deployment | No | No | No | No | No | No | Approval |
 | Production deployment | No | No | No | No | No | No | Human approval |
 
-Enforcement (ADR-009, ADR-011): tool calls are authorized by `ToolExecutor` against persisted state (agent allowlist, `canModifySource`, run/task assignment, workspace ownership, tool-call limit) and recorded in `tool_calls`. Workspace commands follow the `workspace-commands.v1` policy. API mutations require the authenticated owner; approval decisions require the `owner` role.
+Enforcement (ADR-009, ADR-011, ADR-016): tool calls are authorized by `ToolExecutor` against persisted state (agent allowlist, `canModifySource`, run/task assignment, workspace ownership, tool-call limit) and recorded in `tool_calls`; tools an agent may not use are never offered to its runtime. Workspace commands follow the `workspace-commands.v1` policy (paths hidden in flags and output options are refused; git hooks never run). API mutations require the authenticated owner; approval decisions, budget changes, and workspace purges require the `owner` role. Prompt injection in repository content is tested against a model that obeys it: every attempted escalation is refused.
 
 ## 6. Agent-to-agent handoff contract
 
@@ -559,7 +559,7 @@ Approval required for:
 
 Approval records must be auditable and tied to the exact proposed action and target.
 
-Raising a project budget is an owner-only, audited action (`PUT /projects/:id/budget`, ADR-014).
+Raising a project budget is an owner-only, audited action (`PUT /projects/:id/budget`, ADR-014). Deleting workspace files is an owner-only, audited purge that requires the workspace id as typed confirmation, a removed container, and no active work (`POST /workspaces/:id/purge`, ADR-016).
 
 Current state: plan approval is implemented (approve, reject, request revision; owner-only, ADR-011). Dependency installation and git merge/rebase requested by an agent are refused with `requires_approval` and audited (ADR-009); an approval flow for them, with controlled network egress, is not built yet. Exhausted QA loops escalate to a human with a `task.escalated` event (ADR-010).
 

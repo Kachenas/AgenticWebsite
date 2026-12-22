@@ -67,3 +67,11 @@ export {
   type BrowserRunInput,
   type BrowserRunOutput,
 } from "./browser-runner.js";
+export {
+  SECRET_RULES,
+  parseSecretGrep,
+  scanForSecrets,
+  secretRulesIn,
+  type SecretFinding,
+  type SecretRule,
+} from "./secrets.js";

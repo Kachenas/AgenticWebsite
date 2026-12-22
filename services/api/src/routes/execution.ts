@@ -1,6 +1,7 @@
 import {
   agentRunIdParamsSchema,
   projectIdParamsSchema,
+  purgeWorkspaceInputSchema,
   taskIdParamsSchema,
   workspaceIdParamsSchema,
 } from "@atlas/contracts";
@@ -13,6 +14,7 @@ import {
 } from "@atlas/orchestrator";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 
+import { requireRole } from "../auth.js";
 import { notFound, parseOrThrow } from "../errors.js";
 
 export interface ExecutionRouteOptions {
@@ -69,6 +71,19 @@ export function registerExecutionRoutes(
     return workspace;
   });
 
+  /**
+   * Delete a destroyed workspace's files (Phase 11). Destructive and irreversible: owner only,
+   * the body must repeat the workspace id, and the request and result are audited.
+   */
+  app.post("/workspaces/:workspaceId/purge", async (request) => {
+    requireRole(request, "owner");
+    const { workspaceId } = parseOrThrow(workspaceIdParamsSchema, request.params, "params");
+    const { confirm } = parseOrThrow(purgeWorkspaceInputSchema, request.body ?? {}, "body");
+    const workspace = await workspaces.purge(workspaceId, confirm, context(request));
+    request.log.warn({ workspaceId }, "workspace files purged");
+    return workspace;
+  });
+
   // ---------------------------------------------------------------- execution
 
   /** Start the Full-stack Developer on a ready task. Runs in the background; poll the run. */
@@ -84,8 +99,9 @@ export function registerExecutionRoutes(
     const current = await developer.runStatus(runId);
     if (!current) throw notFound("Agent run not found");
     // Developer and QA runs are cancellable; planning runs are cancelled via their workflow.
-    if (current.agentKey === "qa-engineer" && options.qa) await options.qa.cancelRun(runId);
-    else await developer.cancel(runId);
+    if (current.agentKey === "qa-engineer" && options.qa)
+      await options.qa.cancelRun(runId, context(request));
+    else await developer.cancel(runId, context(request));
     const run = await developer.runStatus(runId);
     request.log.info({ runId, status: run?.status }, "developer run cancel requested");
     return { agentRunId: runId, status: run?.status ?? "unknown" };
