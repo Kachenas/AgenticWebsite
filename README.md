@@ -4,11 +4,12 @@ A local-first, agentic website-development system: **Atlas Engine** (projects, w
 tools, isolated workspaces, events, approvals) and **Atlas Office** (management dashboard and a
 3D office that visualizes real agent state).
 
-> **Current phase:** 11 — Reliability and security hardening (implemented; ADR-016 proposed).
-> Phases 0–10 are complete: planning with the Project Manager, tasks and specialist agents,
+> **Current phase:** 12 — Optional AWS readiness (next).
+> Phases 0–11 are complete: planning with the Project Manager, tasks and specialist agents,
 > isolated developer workspaces, independent QA with a bounded fix loop, the realtime office
 > dashboard, the 3D office, observability with budgets and agent evaluations, and website
-> templates with reproducible scaffolds and delivery packages. The Project Manager,
+> templates with reproducible scaffolds and delivery packages, plus reliability and security
+> hardening with tested backups. The Project Manager,
 > Developer, and QA agents execute; the other roles are registered.
 
 ## Source-of-truth documents
