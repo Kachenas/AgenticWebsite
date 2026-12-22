@@ -47,6 +47,7 @@ These decisions are the initial source of truth. Change them only through a docu
 | Authentication | Single local owner: access token exchanged for an HttpOnly session cookie; server-side role checks (ADR-011) |
 | Realtime delivery | Durable event tables as the outbox; Socket.IO notifications; clients re-fetch authoritative state (ADR-012) |
 | Observability and budgets | Traces from request to tool call stored in PostgreSQL, OTLP export and LangSmith opt-in; component heartbeats and stuck-run detection; per-project budgets refusing new work when exhausted; replayable, stored agent evaluations (ADR-014) |
+| Website templates and delivery | Repository `templates/` with validated manifests; dependency-free Vue 3 sites (vendored runtime) that build offline in workspaces; the Project Manager selects an approved, buildable template with the plan; reproducible scaffolds with a template lock separating base from project files; delivery packages with source, documents, QA evidence, check results, and known limitations (ADR-015, proposed) |
 | 3D office | Lazy-loaded Three.js scene with an orthographic isometric camera; code-generated, committed glTF assets with validated naming conventions; avatar state derived only from persisted agent runs; floor-plan fallback (ADR-013) |
 
 ### 2.1 Decision boundaries

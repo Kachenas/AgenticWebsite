@@ -30,6 +30,7 @@ export function sampleClarificationOutput(): ProjectManagerOutput {
     },
     requirements: null,
     plan: null,
+    template: null,
   };
 }
 
@@ -136,6 +137,11 @@ export function samplePlanOutput(): ProjectManagerOutput {
           acceptanceCriteria: ["Every acceptance criterion has a pass/fail result"],
         },
       ],
+    },
+    template: {
+      templateId: "vue-node",
+      rationale:
+        "[sample] FR-2 needs a validated inquiry form submitted to a server; vue-node provides a contact form and API. FR-3 (admin-managed content) is not covered: content is edited in the repository (see R-1 and A-1).",
     },
   };
 }

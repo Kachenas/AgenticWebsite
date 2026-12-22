@@ -61,6 +61,7 @@ import {
   requirementsContentSchema,
   type DocumentStore,
 } from "../documents.js";
+import type { WebsiteFactory } from "../factory/service.js";
 import type { TaskService } from "../tasks/service.js";
 import type { WorkspaceService } from "../workspaces/service.js";
 
@@ -105,6 +106,8 @@ export interface DeveloperServiceDeps {
   workspaces: WorkspaceService;
   runtime: CodingRuntime;
   agentId: string;
+  /** Website factory (ADR-015): scaffolds the approved template before the first task. */
+  factory?: Pick<WebsiteFactory, "ensureScaffold" | "developerContext">;
   config: DeveloperConfig;
   logger: Logger;
 }
@@ -427,6 +430,11 @@ export class DeveloperExecutionService {
       }
       try {
         workspace = await workspaces.ensureForProject(task.projectId, {
+          actor: this.actor,
+          correlationId,
+        });
+        // Task branches start from the template scaffold on main (ADR-015).
+        await this.deps.factory?.ensureScaffold(task.projectId, workspace, {
           actor: this.actor,
           correlationId,
         });
@@ -865,6 +873,8 @@ export class DeveloperExecutionService {
         text: reports.map((r) => `- ${r.title}`).join("\n"),
       });
     }
+    const template = await this.deps.factory?.developerContext(task.projectId);
+    if (template) excerpts.push(template);
     return excerpts;
   }
 

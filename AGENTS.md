@@ -175,7 +175,7 @@ type AgentTaskOutput = {
 
 ### Implementation status
 
-Executable (ADR-006, ADR-007). The Project Manager makes structured model calls (no tools yet) inside the LangGraph planning workflow; output is schema- and semantically validated with one bounded repair. Task creation, approval requests, and status changes are performed by the runtime on its behalf, not by tool calls.
+Executable (ADR-006, ADR-007). The Project Manager makes structured model calls (no tools yet) inside the LangGraph planning workflow; output is schema- and semantically validated with one bounded repair. Task creation, approval requests, and status changes are performed by the runtime on its behalf, not by tool calls. With a plan it selects a website template from the approved templates the workspace can build, offered in the prompt, with a rationale; an id that was not offered fails validation, and the owner approves the template with the plan (ADR-015).
 
 ## 4.2 UI/UX Designer Agent
 
@@ -339,7 +339,7 @@ Registered (`architecture-output.v1`); not executed yet (ADR-008).
 
 ### Implementation status
 
-Executable (ADR-009). Runs through a provider-neutral coding runtime (Claude Agent SDK adapter, or the offline fake) that can act only through Atlas tools. Implemented tools: `workspace.list_files`, `read_file`, `write_file`, `apply_patch`, `execute_command`, `run_tests`, `git_status`, `git_diff`; `workspace.create_branch` and `approval.request` are not available yet (the runtime creates the task branch). Work happens on `atlas/task-<key>` in an isolated container; Atlas commits the branch, stores an implementation report comparing claimed and actual changed files, and moves the task to `in_review` — never `completed`. Defect tasks (ADR-010) are fixed on the parent task's branch.
+Executable (ADR-009). Runs through a provider-neutral coding runtime (Claude Agent SDK adapter, or the offline fake) that can act only through Atlas tools. Implemented tools: `workspace.list_files`, `read_file`, `write_file`, `apply_patch`, `execute_command`, `run_tests`, `git_status`, `git_diff`; `workspace.create_branch` and `approval.request` are not available yet (the runtime creates the task branch). Work happens on `atlas/task-<key>` in an isolated container; Atlas commits the branch, stores an implementation report comparing claimed and actual changed files, and moves the task to `in_review` — never `completed`. Defect tasks (ADR-010) are fixed on the parent task's branch. When the project has an approved template, the runtime scaffolds it on `main` before the first task branch, and the developer receives the template, its project-specific paths, and its baseline checks as context; changes to base template files are reported as divergence in deliveries (ADR-015).
 
 ## 4.5 QA Engineer Agent
 
@@ -590,7 +590,7 @@ Maintain regression cases for:
 - Duplicate queue delivery.
 - Workflow restart during an approval pause.
 
-Current state (ADR-014): `packages/evaluations` holds `eval.project-manager.v1` (7 cases: plan quality and coverage, ambiguous brief, conflicting requirements, prompt injection, repair of invalid output, unrecoverable output, provider timeout) and `eval.qa-engineer.v1` (4 cases: criteria coverage, off-preview navigation, prompt injection in task text, honest reporting of uncovered criteria), graded by deterministic checks. Replay mode feeds reference replies through each agent's real validation and repair code, so results are exactly repeatable (a fingerprint per run); results are stored in `evaluation_runs`/`evaluation_results` (`pnpm eval`) and shown in the office. Live mode is deferred with the other live model runs. Budget exhaustion, duplicate event delivery, and workflow restart during an approval pause are covered by integration tests rather than suites; suites for the other roles follow when they execute.
+Current state (ADR-014, ADR-015): `packages/evaluations` holds `eval.project-manager.v1` (9 cases: plan quality and coverage, template selection for a static site, repair of a template that was not offered, ambiguous brief, conflicting requirements, prompt injection, repair of invalid output, unrecoverable output, provider timeout) and `eval.qa-engineer.v1` (4 cases: criteria coverage, off-preview navigation, prompt injection in task text, honest reporting of uncovered criteria), graded by deterministic checks. Replay mode feeds reference replies through each agent's real validation and repair code, so results are exactly repeatable (a fingerprint per run); results are stored in `evaluation_runs`/`evaluation_results` (`pnpm eval`) and shown in the office. Live mode is deferred with the other live model runs. Budget exhaustion, duplicate event delivery, and workflow restart during an approval pause are covered by integration tests rather than suites; suites for the other roles follow when they execute.
 
 ## 11. Agent versioning
 

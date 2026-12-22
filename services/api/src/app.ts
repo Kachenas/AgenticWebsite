@@ -6,11 +6,13 @@ import type { AgentRegistry } from "@atlas/agents";
 import { REDACT_PATHS, loggerOptions } from "@atlas/observability";
 import {
   DeveloperCommandError,
+  FactoryCommandError,
   QaCommandError,
   TaskCommandError,
   WorkflowCommandError,
   WorkspaceCommandError,
   type DeveloperExecutionService,
+  type WebsiteFactory,
   type QaService,
   type TaskService,
   type WorkflowEngine,
@@ -35,6 +37,7 @@ import { registerMonitoringRoutes, type MonitoringRouteOptions } from "./routes/
 import { registerOfficeRoutes } from "./routes/office.js";
 import type { ReadinessCheck } from "./readiness.js";
 import { registerExecutionRoutes } from "./routes/execution.js";
+import { registerFactoryRoutes } from "./routes/factory.js";
 import { registerHealthRoutes } from "./routes/health.js";
 import { registerProjectRoutes } from "./routes/projects.js";
 import { registerQaRoutes } from "./routes/qa.js";
@@ -78,6 +81,8 @@ export interface AppDependencies {
     developer: DeveloperExecutionService;
     qa?: QaService;
   };
+  /** Website factory: templates, scaffolds, deliveries (Phase 10, ADR-015). */
+  factory?: WebsiteFactory;
   /** Monitoring, budgets, traces, and evaluations (Phase 9, ADR-014). */
   monitoring?: Omit<MonitoringRouteOptions, "projects" | "resolveActor">;
 }
@@ -181,6 +186,18 @@ export async function buildApp(
       return reply.code(status).send(errorBody(request.id, error.code, error.message));
     }
 
+    if (error instanceof FactoryCommandError) {
+      const [status, code] = (
+        {
+          not_found: [404, "not_found"],
+          conflict: [409, "conflict"],
+          no_template: [409, "conflict"],
+          workspace_unavailable: [503, "service_unavailable"],
+        } as const
+      )[error.code];
+      return reply.code(status).send(errorBody(request.id, code, error.message));
+    }
+
     if (error instanceof DeveloperCommandError) {
       const status = { not_found: 404, conflict: 409, budget_exceeded: 409 }[error.code];
       return reply.code(status).send(errorBody(request.id, error.code, error.message));
@@ -242,6 +259,10 @@ export async function buildApp(
         resolveActor,
       });
     }
+  }
+
+  if (deps.factory) {
+    registerFactoryRoutes(app, { factory: deps.factory, projects: deps.projects, resolveActor });
   }
 
   if (deps.monitoring) {

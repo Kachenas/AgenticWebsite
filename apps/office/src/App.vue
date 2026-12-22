@@ -22,6 +22,7 @@ async function leave() {
         <RouterLink to="/approvals">Approvals</RouterLink>
         <RouterLink to="/agents">Agents</RouterLink>
         <RouterLink to="/office">Office</RouterLink>
+        <RouterLink to="/templates">Templates</RouterLink>
         <RouterLink to="/monitoring">Monitoring</RouterLink>
       </nav>
       <div class="spacer" />

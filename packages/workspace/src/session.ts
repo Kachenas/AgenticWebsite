@@ -454,7 +454,12 @@ export async function commitWorktree(
     ]);
     commit = await mustGit(provider, workspaceId, ["-C", worktree.root, "rev-parse", "HEAD"]);
   } else if (staged.exitCode !== 0) {
-    throw new WorkspaceError("provider_error", "git diff failed");
+    // stderr comes from the sandbox (no host secrets); keep a short excerpt for diagnosis.
+    const detail = staged.stderr.trim().split("\n").slice(-2).join(" | ").slice(0, 300);
+    throw new WorkspaceError(
+      "provider_error",
+      `git diff failed (exit ${String(staged.exitCode)}${staged.timedOut ? ", timed out" : ""})${detail ? `: ${detail}` : ""}`,
+    );
   }
   const head = await mustGit(provider, workspaceId, ["-C", worktree.root, "rev-parse", "HEAD"]);
   const names = await mustGit(provider, workspaceId, [

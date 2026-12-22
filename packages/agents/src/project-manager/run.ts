@@ -122,7 +122,10 @@ export async function runProjectManager(
       };
     }
 
-    const validation = validateProjectManagerOutput(result.text, { planRequired });
+    const validation = validateProjectManagerOutput(result.text, {
+      planRequired,
+      ...(input.templates ? { templateIds: input.templates.map((t) => t.id) } : {}),
+    });
     if (validation.ok) return { ok: true, output: validation.value, calls };
 
     lastProblems = validation.problems;

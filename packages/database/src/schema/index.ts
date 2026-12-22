@@ -20,6 +20,8 @@ import {
   DEFECT_STATUSES,
   QA_LOOP_STATUSES,
   TASK_KINDS,
+  DELIVERY_STATUSES,
+  type ScaffoldRecord,
   type WorkspaceResourceLimits,
 } from "@atlas/contracts";
 import { sql } from "drizzle-orm";
@@ -71,6 +73,11 @@ export const projects = pgTable(
     settings: jsonb("settings").$type<JsonObject>().notNull().default({}),
     /** Model-spend budget for this project in USD; null uses the configured default (ADR-014). */
     budgetUsd: numeric("budget_usd", { precision: 12, scale: 4, mode: "number" }),
+    /** Website template from the approved plan (ADR-015); null when none was selected. */
+    templateId: text("template_id"),
+    templateVersion: text("template_version"),
+    templateRationale: text("template_rationale"),
+    templateSelectedAt: timestamptz("template_selected_at"),
     archivedAt: timestamptz("archived_at"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -527,6 +534,8 @@ export const workspaces = pgTable(
     networkPolicy: text("network_policy").notNull().default("none"),
     resourceLimits: jsonb("resource_limits").$type<WorkspaceResourceLimits>().notNull(),
     lastError: jsonb("last_error").$type<AgentRunErrorJson>(),
+    /** Template scaffold committed on the repository's main branch (ADR-015). */
+    scaffold: jsonb("scaffold").$type<ScaffoldRecord>(),
     destroyedAt: timestamptz("destroyed_at"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -762,4 +771,49 @@ export const evaluationResults = pgTable(
     durationMs: integer("duration_ms").notNull(),
   },
   (t) => [unique("evaluation_results_run_case_unique").on(t.evaluationRunId, t.caseId)],
+);
+
+/**
+ * Delivery packages (ADR-015): a branch's source archive, baseline check results, documents, QA
+ * evidence, and known limitations, packaged as one artifact with a stored report.
+ */
+export const deliveries = pgTable(
+  "deliveries",
+  {
+    id: id(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "restrict" }),
+    taskId: uuid("task_id").references(() => tasks.id, { onDelete: "restrict" }),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "restrict" }),
+    branch: text("branch").notNull(),
+    head: text("head"),
+    templateId: text("template_id"),
+    status: text("status", { enum: DELIVERY_STATUSES }).notNull().default("building"),
+    checksPassed: boolean("checks_passed"),
+    packageArtifactId: uuid("package_artifact_id").references(() => artifacts.id, {
+      onDelete: "restrict",
+    }),
+    reportDocumentId: uuid("report_document_id").references(() => documents.id, {
+      onDelete: "restrict",
+    }),
+    previewUrl: text("preview_url"),
+    error: jsonb("error").$type<{ code: string; message: string }>(),
+    createdByType: text("created_by_type", { enum: ACTOR_TYPES }).notNull(),
+    createdById: text("created_by_id").notNull(),
+    instanceId: text("instance_id"),
+    createdAt: createdAt(),
+    completedAt: timestamptz("completed_at"),
+  },
+  (t) => [
+    index("deliveries_project_created_idx").on(t.projectId, t.createdAt),
+    // One delivery builds at a time per project (they share the workspace).
+    uniqueIndex("deliveries_one_building_per_project_idx")
+      .on(t.projectId)
+      .where(sql`${t.status} = 'building'`),
+    check("deliveries_status_check", inList(t.status, DELIVERY_STATUSES)),
+    check("deliveries_created_by_type_check", inList(t.createdByType, ACTOR_TYPES)),
+  ],
 );

@@ -28,6 +28,7 @@
     "@atlas/database": "workspace:*",
     "@atlas/observability": "workspace:*",
     "@atlas/storage": "workspace:*",
+    "@atlas/templates": "workspace:*",
     "@atlas/tools": "workspace:*",
     "@atlas/workspace": "workspace:*",
     "@langchain/core": "^1.5.6",

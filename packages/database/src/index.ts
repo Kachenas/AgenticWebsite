@@ -189,3 +189,16 @@ export {
   type ToolCallStats,
   type WorkQueueStats,
 } from "./repositories/monitoring.js";
+export {
+  finishDelivery,
+  getDelivery,
+  getProjectTemplate,
+  insertDelivery,
+  listBuildingDeliveries,
+  listDeliveries,
+  setProjectTemplate,
+  setWorkspaceScaffold,
+  type DeliveryInsert,
+  type DeliveryRow,
+  type ProjectTemplateRow,
+} from "./repositories/factory.js";

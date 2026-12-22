@@ -70,3 +70,14 @@ export {
   type RunHealthReason,
   type RunMonitorOptions,
 } from "./monitor.js";
+export {
+  FactoryCommandError,
+  WebsiteFactory,
+  renderReadme,
+  toDeliveryDto,
+  type FactoryContext,
+  type PreviewPublisher,
+  type WebsiteFactoryDeps,
+} from "./factory/service.js";
+export type { TemplateSource } from "./factory/source.js";
+export { offeredTemplates } from "./agent-step.js";

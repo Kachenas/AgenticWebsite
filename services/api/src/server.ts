@@ -29,16 +29,23 @@ import {
   QaService,
   RunMonitor,
   TaskService,
+  WebsiteFactory,
   WorkflowEngine,
   WorkspaceService,
   createCheckpointer,
   registerAgents,
 } from "@atlas/orchestrator";
 import { LocalFileStorage } from "@atlas/storage";
+import {
+  DEFAULT_TEMPLATES_DIR,
+  LOCAL_WORKSPACE_ENVIRONMENT,
+  TemplateCatalog,
+} from "@atlas/templates";
 import { DockerBrowserRunner, LocalDockerWorkspaceProvider } from "@atlas/workspace";
 import { Redis } from "ioredis";
 
 import { buildApp, createLoggerOptions } from "./app.js";
+import { LocalPreviewServer } from "./factory/preview-server.js";
 import { EnvValidationError, loadEnv, type ApiEnv } from "./env.js";
 import {
   createCodingRuntime,
@@ -128,6 +135,13 @@ const checkpointer = await createCheckpointer(env.DATABASE_URL);
 const storage = new LocalFileStorage({ rootDir: path.resolve(REPO_ROOT, env.STORAGE_ROOT) });
 const documents = new DocumentStore(database.db, storage);
 const tasks = new TaskService(database.db, documents, registry);
+// Website templates (ADR-015). A broken catalog fails startup rather than planning without one.
+const templateSource = {
+  catalog: await TemplateCatalog.load(
+    env.TEMPLATES_DIR ? path.resolve(REPO_ROOT, env.TEMPLATES_DIR) : DEFAULT_TEMPLATES_DIR,
+  ),
+  environment: LOCAL_WORKSPACE_ENVIRONMENT,
+};
 const engine = new WorkflowEngine({
   db: database.db,
   documents,
@@ -135,6 +149,7 @@ const engine = new WorkflowEngine({
   checkpointer: checkpointer.saver,
   provider: tracedProvider(createModelProvider(env.AI_PROVIDER)),
   agentId: projectManagerAgentId,
+  templates: templateSource,
   config: {
     model: env.PM_MODEL,
     effort: env.PM_EFFORT,
@@ -188,6 +203,32 @@ const workspaces = new WorkspaceService(
     },
   },
 );
+const previews =
+  env.LOCAL_PREVIEW_PORT === undefined
+    ? null
+    : new LocalPreviewServer({
+        rootDir: path.resolve(REPO_ROOT, env.STORAGE_ROOT, "previews"),
+        port: env.LOCAL_PREVIEW_PORT,
+      });
+const factory = new WebsiteFactory({
+  db: database.db,
+  documents,
+  storage,
+  workspaces,
+  templates: templateSource,
+  ...(previews ? { preview: previews } : {}),
+  logger: {
+    info: (obj, msg) => {
+      app.log.info(obj, msg);
+    },
+    warn: (obj, msg) => {
+      app.log.warn(obj, msg);
+    },
+    error: (obj, msg) => {
+      app.log.error(obj, msg);
+    },
+  },
+});
 const developer = new DeveloperExecutionService({
   db: database.db,
   documents,
@@ -196,6 +237,7 @@ const developer = new DeveloperExecutionService({
   workspaces,
   runtime: codingRuntime,
   agentId: developerAgentId,
+  factory,
   config: {
     model: env.DEVELOPER_MODEL,
     effort: env.DEVELOPER_EFFORT,
@@ -227,6 +269,7 @@ const qa = new QaService({
   browser: new DockerBrowserRunner(env.QA_BROWSER_IMAGE ? { image: env.QA_BROWSER_IMAGE } : {}),
   provider: tracedProvider(createQaModelProvider(env.AI_PROVIDER)),
   agentId: qaAgentId,
+  factory,
   config: {
     model: env.QA_MODEL,
     effort: env.QA_EFFORT,
@@ -277,6 +320,7 @@ const app = await buildApp(
     workflows: { engine, queries: new WorkflowQueries(database.db, documents) },
     tasks: { service: tasks, registry, agentIds },
     execution: { workspaces, developer, qa },
+    factory,
     monitoring: {
       db: database.db,
       defaultBudgetUsd: env.DEFAULT_PROJECT_BUDGET_USD,
@@ -345,6 +389,14 @@ heartbeats.register(COMPONENTS.qa, () => ({
   details: { activeRuns: qa.activeRuns() },
 }));
 heartbeats.register(COMPONENTS.monitor, () => runMonitor.probe());
+heartbeats.register(COMPONENTS.factory, () => ({
+  status: "ok",
+  details: {
+    activeBuilds: factory.activeBuilds(),
+    templates: templateSource.catalog.selectable(templateSource.environment).length,
+    localPreviews: previews !== null,
+  },
+}));
 const publisher = app.realtime?.publisher;
 if (publisher) heartbeats.register(COMPONENTS.realtime, () => publisher.health());
 
@@ -399,6 +451,8 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
   try {
     await runMonitor.stop();
     await app.close();
+    await factory.shutdown();
+    await previews?.close();
     // QA and developer runs record themselves as interrupted; developer tasks are blocked.
     await qa.shutdown();
     await developer.shutdown();
@@ -432,6 +486,14 @@ try {
 
 heartbeats.start();
 runMonitor.start();
+if (previews) {
+  try {
+    await previews.start();
+    app.log.info({ port: env.LOCAL_PREVIEW_PORT }, "local previews at http://p-<token>.localhost");
+  } catch (error) {
+    app.log.warn({ err: error }, "local preview server did not start; previews are off");
+  }
+}
 
 // Resume workflows that were mid-step when the previous process stopped.
 const recovered = await engine.recover();
@@ -450,6 +512,11 @@ if (blockedTasks.length > 0) {
     { taskIds: blockedTasks },
     "blocked developer tasks interrupted by the previous shutdown",
   );
+}
+// Deliveries left building by the previous process are failed (they are cheap to rebuild).
+const failedDeliveries = await factory.recover(await liveInstanceIds(database.db));
+if (failedDeliveries.length > 0) {
+  app.log.warn({ deliveryIds: failedDeliveries }, "failed deliveries interrupted by a restart");
 }
 // Active QA loops resume where it is safe, or escalate explicitly.
 const loops = await qa.recover();

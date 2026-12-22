@@ -23,6 +23,7 @@
     "@atlas/observability": "workspace:*",
     "@atlas/orchestrator": "workspace:*",
     "@atlas/storage": "workspace:*",
+    "@atlas/templates": "workspace:*",
     "@atlas/workspace": "workspace:*",
     "@fastify/cookie": "^11.1.6",
     "fastify": "^5.12.10",

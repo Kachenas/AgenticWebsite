@@ -56,6 +56,7 @@ describe("migrations", () => {
       "audit_logs",
       "component_heartbeats",
       "defects",
+      "deliveries",
       "documents",
       "evaluation_results",
       "evaluation_runs",

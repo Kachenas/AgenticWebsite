@@ -9,6 +9,7 @@ export {
   type ClarificationRound,
   type PlanRevisionInput,
   type ProjectManagerPromptInput,
+  type TemplateOption,
 } from "./project-manager/prompt.js";
 export {
   runProjectManager,

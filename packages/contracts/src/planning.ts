@@ -46,6 +46,8 @@ export const DOCUMENT_TYPES = [
   "qa_test_plan",
   /** QA run results: per-case outcomes, acceptance results, artifacts, defects (ADR-010). */
   "qa_report",
+  /** Delivery package report: source, checks, QA evidence, limitations (ADR-015). */
+  "delivery_report",
 ] as const;
 export const documentTypeSchema = z.enum(DOCUMENT_TYPES);
 export type DocumentType = z.infer<typeof documentTypeSchema>;

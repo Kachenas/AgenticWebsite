@@ -2,8 +2,11 @@ import { PROJECT_MANAGER_DEFINITION } from "@atlas/agents";
 import type { PendingAction, PlanningRunInput, WorkflowPhase } from "@atlas/contracts";
 import {
   ensurePendingApproval,
+  getProjectTemplate,
+  recordAudit,
   recordWorkflowEvent,
   setProjectStatus,
+  setProjectTemplate,
   type AtlasDatabase,
 } from "@atlas/database";
 import { ATTR, withSpan } from "@atlas/observability";
@@ -19,6 +22,7 @@ import {
 import { z } from "zod";
 
 import type { TaskService } from "./tasks/service.js";
+import { projectPlanContentSchema } from "./documents.js";
 import {
   ExecutionAbortedError,
   executeProjectManagerStep,
@@ -238,10 +242,33 @@ export function buildPlanningGraph(deps: GraphDeps, checkpointer: BaseCheckpoint
     await gate(state);
     const result = state.lastResult;
     if (result?.kind !== "plan") throw new Error("no approved plan");
-    // Approved plan: the project becomes active and its tasks are created, atomically and
-    // idempotently (a re-executed step finds the tasks already created). ADR-008.
+    // Approved plan: the project becomes active, its template is recorded (ADR-015), and its
+    // tasks are created, atomically and idempotently (a re-executed step finds the tasks already
+    // created). ADR-008.
+    const { template } = await deps.documents.readById(
+      deps.db,
+      result.planDocumentId,
+      projectPlanContentSchema,
+    );
     const { created, taskIds } = await deps.db.transaction(async (tx) => {
       await setProjectStatus(tx, state.projectId, "active");
+      const current = template ? await getProjectTemplate(tx, state.projectId) : null;
+      if (template && current?.templateId !== template.templateId) {
+        await setProjectTemplate(tx, state.projectId, template);
+        await recordAudit(tx, {
+          projectId: state.projectId,
+          actor: SYSTEM,
+          action: "template.selected",
+          targetType: "project",
+          targetId: state.projectId,
+          metadata: {
+            templateId: template.templateId,
+            templateVersion: template.templateVersion,
+            planDocumentId: result.planDocumentId,
+          },
+          correlationId: state.correlationId,
+        });
+      }
       const outcome = await deps.tasks.createFromApprovedPlan(tx, {
         projectId: state.projectId,
         workflowRunId: state.workflowRunId,

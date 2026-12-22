@@ -12,3 +12,4 @@ export * from "./task.js";
 export * from "./workflow.js";
 export * from "./workspace.js";
 export * from "./monitoring.js";
+export * from "./templates.js";

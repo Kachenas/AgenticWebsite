@@ -121,13 +121,21 @@ export const projectPlanSchema = z.strictObject({
 });
 export type ProjectPlan = z.infer<typeof projectPlanSchema>;
 
+/** Website template chosen for the plan from the offered catalog (ADR-015). */
+export const templateChoiceSchema = z.strictObject({
+  templateId: z.string().describe("Id of one of the offered templates"),
+  /** Why this template fits the requirements, and any gaps it leaves. */
+  rationale: z.string(),
+});
+export type TemplateChoice = z.infer<typeof templateChoiceSchema>;
+
 export const PROJECT_MANAGER_OUTCOMES = ["clarification_needed", "plan"] as const;
 export const projectManagerOutcomeSchema = z.enum(PROJECT_MANAGER_OUTCOMES);
 export type ProjectManagerOutcome = z.infer<typeof projectManagerOutcomeSchema>;
 
 /**
  * Root object returned by the model. Exactly one of `clarification` or (`requirements` and
- * `plan`) is non-null, matching `kind`.
+ * `plan`) is non-null, matching `kind`. `template` is set with a plan when templates are offered.
  */
 export const projectManagerOutputSchema = z.strictObject({
   kind: projectManagerOutcomeSchema,
@@ -136,5 +144,6 @@ export const projectManagerOutputSchema = z.strictObject({
   clarification: clarificationRequestSchema.nullable(),
   requirements: requirementsSchema.nullable(),
   plan: projectPlanSchema.nullable(),
+  template: templateChoiceSchema.nullable(),
 });
 export type ProjectManagerOutput = z.infer<typeof projectManagerOutputSchema>;

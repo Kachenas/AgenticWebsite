@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 1,
+  "id": "vue-node",
+  "version": "1.0.0",
+  "name": "Vue site with Node API",
+  "description": "The Vue 3 marketing site plus a dependency-free Node.js server that serves it and provides a JSON API, with a validated contact form that stores inquiries.",
+  "status": "approved",
+  "stack": {
+    "frontend": "Vue 3 (vendored runtime, render functions)",
+    "backend": "Node.js (node:http, no dependencies)"
+  },
+  "capabilities": [
+    "single-page",
+    "responsive",
+    "seo-basics",
+    "accessibility-basics",
+    "content-editing-in-repo",
+    "contact-form",
+    "server-api"
+  ],
+  "suitableFor": [
+    "Marketing or business sites that need a working contact or inquiry form",
+    "Sites that need a small server-side API alongside the pages",
+    "Projects that will be hosted on a Node.js server"
+  ],
+  "notSuitableFor": [
+    "Payments, user accounts, or an admin interface",
+    "Large data models that need a database and migrations",
+    "Static-only hosting with no server"
+  ],
+  "requirements": {
+    "toolchains": ["node", "npm"],
+    "network": false
+  },
+  "layers": [
+    {
+      "name": "vue-site"
+    },
+    {
+      "name": "vue-contact-form"
+    }
+  ],
+  "customization": {
+    "paths": ["src/content/**", "src/styles/theme.css", "public/images/**", "public/favicon.svg"],
+    "guide": "Edit content in src/content/site.json, brand values in src/styles/theme.css, and images in public/images. The API lives in server/ (base code): add routes in server/app.mjs and keep validation in pure modules like server/contact.mjs with tests in tests/.",
+    "seeds": [
+      {
+        "file": "src/content/site.json",
+        "pointer": "/site/name",
+        "value": "{projectName}"
+      },
+      {
+        "file": "src/content/site.json",
+        "pointer": "/footer/text",
+        "value": "© {projectName}. All rights reserved."
+      }
+    ]
+  },
+  "checks": [
+    {
+      "id": "build",
+      "title": "Build the site",
+      "argv": ["npm", "run", "build"],
+      "requires": ["node", "npm"]
+    },
+    {
+      "id": "test",
+      "title": "Site checks and API tests",
+      "argv": ["npm", "test"],
+      "requires": ["node", "npm"]
+    }
+  ],
+  "buildOutput": "dist",
+  "preview": {
+    "kind": "script",
+    "script": "preview",
+    "port": 4173
+  },
+  "previewInstructions": [
+    "Requires Node.js 22 or later; there are no packages to install.",
+    "Run `npm run preview` to build the site and start the server, then open http://127.0.0.1:4173/.",
+    "In production run `npm run build` and then `npm start` with HOST, PORT, and DATA_DIR set."
+  ],
+  "knownLimitations": [
+    "Inquiries are appended to DATA_DIR/inquiries.jsonl; nobody is notified by email until a mail integration is added.",
+    "The API has no rate limiting or spam protection; add both before public launch.",
+    "Vue is vendored as a prebuilt runtime (no Vite or single-file components) because workspaces cannot install packages."
+  ],
+  "contentHash": "7c692fefded7dfa7ca6c02b25ad3107fcb6261cab0c692e199a4fbf45fcbc837"
+}

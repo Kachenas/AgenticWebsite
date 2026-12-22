@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 1,
+  "id": "vue-laravel",
+  "version": "1.0.0",
+  "name": "Vue site with Laravel API",
+  "description": "The Vue 3 site in frontend/ and a Laravel 12 API in backend/ with a validated, rate-limited contact endpoint and feature tests.",
+  "status": "experimental",
+  "stack": {
+    "frontend": "Vue 3 (vendored runtime, render functions)",
+    "backend": "Laravel 12 (PHP 8.2+)"
+  },
+  "capabilities": [
+    "single-page",
+    "responsive",
+    "seo-basics",
+    "accessibility-basics",
+    "content-editing-in-repo",
+    "contact-form",
+    "server-api",
+    "database"
+  ],
+  "suitableFor": [
+    "Business sites whose team already runs PHP and Laravel",
+    "Projects expected to grow into database-backed features (accounts, bookings, an admin area)"
+  ],
+  "notSuitableFor": ["Static-only hosting", "Teams without PHP hosting"],
+  "requirements": {
+    "toolchains": ["node", "npm", "php", "composer"],
+    "network": true
+  },
+  "layers": [
+    {
+      "name": "vue-site",
+      "into": "frontend"
+    },
+    {
+      "name": "vue-contact-form",
+      "into": "frontend"
+    }
+  ],
+  "customization": {
+    "paths": [
+      "frontend/src/content/**",
+      "frontend/src/styles/theme.css",
+      "frontend/public/images/**",
+      "frontend/public/favicon.svg",
+      "backend/.env.example"
+    ],
+    "guide": "Edit content in frontend/src/content/site.json and brand values in frontend/src/styles/theme.css. API routes are in backend/routes/api.php with controllers in backend/app/Http and feature tests in backend/tests/Feature.",
+    "seeds": [
+      {
+        "file": "frontend/src/content/site.json",
+        "pointer": "/site/name",
+        "value": "{projectName}"
+      },
+      {
+        "file": "frontend/src/content/site.json",
+        "pointer": "/footer/text",
+        "value": "© {projectName}. All rights reserved."
+      }
+    ]
+  },
+  "checks": [
+    {
+      "id": "frontend-build",
+      "title": "Build the frontend",
+      "argv": ["npm", "run", "build"],
+      "requires": ["node", "npm"]
+    },
+    {
+      "id": "frontend-test",
+      "title": "Frontend content, metadata, and link checks",
+      "argv": ["npm", "test"],
+      "requires": ["node", "npm"]
+    },
+    {
+      "id": "backend-test",
+      "title": "Laravel feature tests",
+      "argv": ["php", "artisan", "test"],
+      "cwd": "backend",
+      "requires": ["php", "composer"],
+      "timeoutSeconds": 300
+    }
+  ],
+  "buildOutput": "frontend/dist",
+  "preview": {
+    "kind": "script",
+    "script": "preview",
+    "port": 4173
+  },
+  "previewInstructions": [
+    "Frontend: requires Node.js 22 or later; run `npm run preview` and open http://127.0.0.1:4173/.",
+    "Backend: requires PHP 8.2+ and Composer; in backend/ run `composer install`, `cp .env.example .env`, `php artisan key:generate`, then `php artisan serve`.",
+    "Serve the built frontend and the API from the same origin (for example behind one web server) so the form can reach /api/contact."
+  ],
+  "knownLimitations": [
+    "Experimental: Atlas workspaces cannot run the backend checks (no PHP toolchain and no network for Composer), so agents never select this template.",
+    "The backend skeleton is syntax-checked but its Laravel tests have not been run by Atlas.",
+    "Inquiries are only written to the application log."
+  ],
+  "contentHash": "0dbb54f1f50dfe339419371fffba456eb10e5221f8614a017f3ef81500ea008b"
+}

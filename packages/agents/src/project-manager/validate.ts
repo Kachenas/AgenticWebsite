@@ -4,13 +4,21 @@ import {
   type ProjectManagerOutput,
   type ProjectPlan,
   type Requirements,
+  type TemplateChoice,
 } from "@atlas/contracts";
 
 import { PROJECT_MANAGER_DEFINITION } from "./definition.js";
 
 export type ValidatedProjectManagerOutput =
   | { kind: "clarification_needed"; summary: string; clarification: ClarificationRequest }
-  | { kind: "plan"; summary: string; requirements: Requirements; plan: ProjectPlan };
+  | {
+      kind: "plan";
+      summary: string;
+      requirements: Requirements;
+      plan: ProjectPlan;
+      /** Null when no templates were offered. */
+      template: TemplateChoice | null;
+    };
 
 export type ValidationResult =
   { ok: true; value: ValidatedProjectManagerOutput } | { ok: false; problems: string[] };
@@ -131,13 +139,37 @@ function validateClarification(clarification: ClarificationRequest): string[] {
   return problems;
 }
 
+function validateTemplate(
+  template: TemplateChoice | null,
+  templateIds: readonly string[] | undefined,
+): string[] {
+  if (templateIds === undefined) return [];
+  if (templateIds.length === 0) {
+    return template === null ? [] : ["no templates were offered: template must be null"];
+  }
+  if (template === null) {
+    return [`template is required: choose one of ${templateIds.join(", ")}`];
+  }
+  const problems: string[] = [];
+  if (!templateIds.includes(template.templateId)) {
+    problems.push(
+      `template.templateId "${template.templateId}" is not an offered template; choose one of ${templateIds.join(", ")}`,
+    );
+  }
+  if (template.rationale.trim() === "") problems.push("template.rationale must not be empty");
+  return problems;
+}
+
 /**
  * Parse and validate raw model output. Returns problems phrased so they can be sent back to
  * the model in a repair request.
+ *
+ * `templateIds` are the templates offered in the prompt (ADR-015): a plan must choose one of
+ * them. When undefined, no template was offered and the field is not checked.
  */
 export function validateProjectManagerOutput(
   text: string,
-  options: { planRequired: boolean },
+  options: { planRequired: boolean; templateIds?: readonly string[] },
 ): ValidationResult {
   let json: unknown;
   try {
@@ -168,11 +200,16 @@ export function validateProjectManagerOutput(
         ],
       };
     }
-    if (!output.clarification || output.requirements !== null || output.plan !== null) {
+    if (
+      !output.clarification ||
+      output.requirements !== null ||
+      output.plan !== null ||
+      output.template !== null
+    ) {
       return {
         ok: false,
         problems: [
-          'kind "clarification_needed" requires "clarification" set and "requirements" and "plan" null',
+          'kind "clarification_needed" requires "clarification" set and "requirements", "plan", and "template" null',
         ],
       };
     }
@@ -195,7 +232,10 @@ export function validateProjectManagerOutput(
       problems: ['kind "plan" requires "requirements" and "plan" set and "clarification" null'],
     };
   }
-  const problems = validatePlan(output.requirements, output.plan);
+  const problems = [
+    ...validatePlan(output.requirements, output.plan),
+    ...validateTemplate(output.template, options.templateIds),
+  ];
   return problems.length > 0
     ? { ok: false, problems }
     : {
@@ -205,6 +245,7 @@ export function validateProjectManagerOutput(
           summary: output.summary,
           requirements: output.requirements,
           plan: output.plan,
+          template: options.templateIds === undefined ? null : output.template,
         },
       };
 }

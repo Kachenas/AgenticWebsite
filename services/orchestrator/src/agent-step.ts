@@ -7,6 +7,7 @@ import {
 import {
   PROJECT_MANAGER_DEFINITION,
   runProjectManager,
+  type TemplateOption,
   type ClarificationRound,
   type ModelCallRecord,
   type ProjectManagerPromptInput,
@@ -36,6 +37,7 @@ import {
 } from "@atlas/observability";
 
 import { budgetExceededMessage, projectBudget } from "./budget.js";
+import type { TemplateSource } from "./factory/source.js";
 import {
   briefContentSchema,
   clarificationRequestContentSchema,
@@ -68,6 +70,22 @@ export interface AgentStepDeps {
   agentId: string;
   config: AgentConfig;
   logger: Logger;
+  /** Website templates the plan chooses from (ADR-015); without it plans carry no template. */
+  templates?: TemplateSource;
+}
+
+/** Approved templates buildable in the workspace, as offered to the Project Manager. */
+export function offeredTemplates(source: TemplateSource | undefined): TemplateOption[] | undefined {
+  if (!source) return undefined;
+  return source.catalog.selectable(source.environment).map(({ manifest }) => ({
+    id: manifest.id,
+    name: manifest.name,
+    description: manifest.description,
+    stack: manifest.stack,
+    capabilities: [...manifest.capabilities],
+    suitableFor: manifest.suitableFor,
+    notSuitableFor: manifest.notSuitableFor,
+  }));
 }
 
 export type AbortReason = "cancelled" | "shutdown";
@@ -350,6 +368,7 @@ async function loadPromptInput(
   const { documents, db } = deps;
   const { input } = step;
   const { brief } = await documents.readById(db, input.briefDocumentId, briefContentSchema);
+  const templates = offeredTemplates(deps.templates);
 
   const clarificationRounds: ClarificationRound[] = [];
   for (const round of input.clarificationRounds) {
@@ -369,7 +388,7 @@ async function loadPromptInput(
     });
   }
 
-  if (!input.revision) return { brief, clarificationRounds };
+  if (!input.revision) return { brief, clarificationRounds, ...(templates ? { templates } : {}) };
   if (!step.revisionFeedback) throw new Error("revision requested without feedback");
   const requirements = await documents.readById(
     db,
@@ -384,6 +403,7 @@ async function loadPromptInput(
   return {
     brief,
     clarificationRounds,
+    ...(templates ? { templates } : {}),
     revision: {
       feedback: step.revisionFeedback,
       previousRequirements: requirements.requirements,
@@ -411,10 +431,19 @@ async function completeRun(
       summary: output.summary,
       requirements: output.requirements,
     });
+    const template = output.template
+      ? {
+          templateId: output.template.templateId,
+          templateVersion:
+            deps.templates?.catalog.get(output.template.templateId)?.manifest.version ?? "unknown",
+          rationale: output.template.rationale,
+        }
+      : null;
     const plan = pendingDocument("project_plan", "Project plan", {
       summary: output.summary,
       requirementsDocumentId: requirements.id,
       plan: output.plan,
+      template,
     });
     docs = [requirements, plan];
     result = {

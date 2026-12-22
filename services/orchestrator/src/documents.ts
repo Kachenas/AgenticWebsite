@@ -32,10 +32,17 @@ export const requirementsContentSchema = z.object({
   summary: z.string(),
   requirements: requirementsSchema,
 });
+export const planTemplateSchema = z.object({
+  templateId: z.string(),
+  templateVersion: z.string(),
+  rationale: z.string(),
+});
 export const projectPlanContentSchema = z.object({
   summary: z.string(),
   requirementsDocumentId: z.string(),
   plan: projectPlanSchema,
+  /** Website template chosen with the plan (ADR-015); absent in plans written before Phase 10. */
+  template: planTemplateSchema.nullable().optional(),
 });
 
 export interface PendingDocument {

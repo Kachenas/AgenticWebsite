@@ -4,11 +4,12 @@ A local-first, agentic website-development system: **Atlas Engine** (projects, w
 tools, isolated workspaces, events, approvals) and **Atlas Office** (management dashboard and a
 3D office that visualizes real agent state).
 
-> **Current phase:** 10 — Website factory and templates (next). Phases 0–9 are complete:
-> planning with the Project Manager, tasks and specialist agents, isolated developer workspaces,
-> independent QA with a bounded fix loop, the realtime office dashboard, the 3D office, and
-> observability with budgets and agent evaluations. The Project Manager, Developer, and QA agents execute;
-> the other roles are registered.
+> **Current phase:** 10 — Website factory and templates (implemented; ADR-015 proposed).
+> Phases 0–9 are complete: planning with the Project Manager, tasks and specialist agents,
+> isolated developer workspaces, independent QA with a bounded fix loop, the realtime office
+> dashboard, the 3D office, and observability with budgets and agent evaluations. Phase 10 adds
+> website templates, reproducible scaffolds, and delivery packages. The Project Manager,
+> Developer, and QA agents execute; the other roles are registered.
 
 ## Source-of-truth documents
 
@@ -122,6 +123,31 @@ refused with `budget_exceeded` until the budget is raised.
 agents' real validation and repair code) and stores the results; repeated runs produce the same
 fingerprint. See ADR-014.
 
+### Website templates and deliveries (Phase 10)
+
+Templates live in `templates/` (see **Templates** in the office or `pnpm templates list`):
+
+| Template        | Status       | What it is                                                                |
+| --------------- | ------------ | ------------------------------------------------------------------------- |
+| `vue-marketing` | approved     | One-page Vue 3 marketing site driven by `src/content/site.json`; static   |
+| `vue-node`      | approved     | The same site plus a dependency-free Node.js server with a contact API    |
+| `vue-laravel`   | experimental | Vue frontend and a Laravel 12 API; not selectable (needs PHP and network) |
+
+The sites need no packages: Vue is vendored and the build, preview server, and tests are plain
+Node.js scripts, so they build inside workspaces, which have no network. The Project Manager
+chooses a template with the plan (you approve it with the plan); the project is scaffolded on
+`main` before the first developer task, or with **Scaffold and check** on the project overview.
+`.atlas/template.lock.json` separates base template files from project files.
+
+**Package main** (project overview) or **Package delivery** (a task in review or completed)
+builds a `.tar.gz` with the source, requirements and plan, the implementation and QA reports,
+baseline check results, preview instructions, and known limitations. Set `LOCAL_PREVIEW_PORT`
+to also open the built site at `http://p-<token>.localhost:<port>/`.
+
+After editing a template, run `pnpm templates verify` (and `-- --write` to re-pin its content
+hash; bump its version if behaviour changed). `pnpm templates scaffold <id> <dir>` writes a
+scaffold locally. See ADR-015.
+
 ## Commands
 
 | Command                        | What it does                                                         |
@@ -133,6 +159,7 @@ fingerprint. See ADR-014.
 | `pnpm test:integration`        | Integration tests against PostgreSQL/Redis (`infra:up` first)        |
 | `pnpm test:e2e`                | Office in a real browser against the API (builds the office; Docker) |
 | `pnpm eval`                    | Run agent evaluation suites offline and store the results            |
+| `pnpm templates`               | Website templates: `list`, `verify [--write]`, `scaffold <id> <dir>` |
 | `pnpm format`                  | Format with Prettier                                                 |
 | `pnpm format:check`            | Verify formatting                                                    |
 | `pnpm check`                   | typecheck + lint + test + format check (pre-commit gate)             |
@@ -161,8 +188,10 @@ packages/
   evaluations/ # @atlas/evaluations — agent evaluation datasets, graders, runner (`pnpm eval`)
   observability/ # @atlas/observability — logs, tracing, metrics, heartbeats (ADR-014)
   storage/     # @atlas/storage — document storage adapter (local filesystem)
+  templates/   # @atlas/templates — template catalog, scaffolds, template locks, packaging (ADR-015)
   tools/       # @atlas/tools — validated agent tools, server-side authorization, audit
   workspace/   # @atlas/workspace — workspace provider, Docker broker, command policy (ADR-009)
+templates/     # Website templates (vue-marketing, vue-node, vue-laravel) and shared layers (_layers/)
 docs/
   adr/         # Architecture Decision Records
   security/    # Security notes
@@ -225,6 +254,12 @@ New packages are added only when they have a real consumer (ARCHITECTURE.md §3)
 | GET    | `/agents/:agentKey/runs`                       | An agent's recent runs (its live status)                                         |
 | GET    | `/projects/:projectId/events`                  | Project timeline (workflow, task, and agent events), newest first                |
 | GET    | `/projects/:projectId/artifacts`               | All QA evidence of a project                                                     |
+| GET    | `/templates` · `/templates/:templateId`        | Template catalog with availability and why a template cannot be selected         |
+| GET    | `/projects/:projectId/template`                | Template from the approved plan, its rationale, and the scaffold                 |
+| POST   | `/projects/:projectId/scaffold`                | Scaffold the approved template `{ runChecks? }` → 201 (idempotent)               |
+| POST   | `/projects/:projectId/deliveries`              | Build a delivery package `{ taskId? }` (main when omitted) → 202                 |
+| GET    | `/projects/:projectId/deliveries`              | Delivery history                                                                 |
+| GET    | `/deliveries/:deliveryId`                      | Status, report, package artifact, preview URL                                    |
 | WS     | `/socket.io`                                   | Realtime notifications (`atlas:event`, `atlas:resync`); same authentication      |
 
 **Flow:** a workflow is `running` while an agent works and `waiting` when it needs you;
@@ -242,6 +277,7 @@ Errors share one shape: `{ "error": { "code", "message", "requestId", "issues?" 
 | Service    | Port | Notes                                 |
 | ---------- | ---- | ------------------------------------- |
 | Vue office | 5173 | Phase 7–8, `pnpm dev:office`          |
+| Previews   | —    | Phase 10, `LOCAL_PREVIEW_PORT` (off)  |
 | API        | 3000 | Phase 1–2                             |
 | PostgreSQL | 5442 | Phase 1, bound to 127.0.0.1 (ADR-003) |
 | Redis      | 6379 | Phase 1, bound to 127.0.0.1           |

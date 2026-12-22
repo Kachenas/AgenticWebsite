@@ -9,3 +9,6 @@ PROJECT.md
 ARCHITECTURE.md
 AGENTS.md
 IMPLEMENTATION_PLAN.md
+
+# Vendored third-party builds inside website templates (ADR-015)
+templates/**/vendor/

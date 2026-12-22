@@ -101,6 +101,7 @@ import type { DeveloperExecutionService } from "../developer/service.js";
 import { observeRun } from "../observe.js";
 import { pendingDocument, type DocumentStore } from "../documents.js";
 import type { TaskService } from "../tasks/service.js";
+import type { WebsiteFactory } from "../factory/service.js";
 import type { WorkspaceService } from "../workspaces/service.js";
 
 export const QA_KEY = "qa-engineer" as const;
@@ -153,6 +154,8 @@ export interface QaServiceDeps {
   agentId: string;
   config: QaConfig;
   logger: Logger;
+  /** Website factory (ADR-015): the template's preview is the default for scaffolded projects. */
+  factory?: Pick<WebsiteFactory, "previewSpecFor">;
 }
 
 interface InFlight {
@@ -789,7 +792,10 @@ export class QaService {
     if (busy) throw new QaCommandError("conflict", "A run is still working on this task's branch");
 
     const previous = await this.latestQaRun(task.id);
-    const preview: PreviewSpec = options.preview ?? previous?.input.preview ?? { kind: "static" };
+    // An explicit preview wins, then the last run's, then the project template's (ADR-015).
+    const preview: PreviewSpec = options.preview ??
+      previous?.input.preview ??
+      (await this.deps.factory?.previewSpecFor(task.projectId)) ?? { kind: "static" };
     const testPlanDocumentId = options.replan ? null : await this.latestPlanDocument(task.id);
     const input: QaRunInput = {
       kind: "qa_verification",

@@ -8,9 +8,9 @@ export const PROJECT_MANAGER_DEFINITION = {
   key: "project-manager",
   displayName: "Project Manager",
   role: "Converts a website brief into reviewable requirements and a delivery plan.",
-  version: "1.1.0",
-  /** v2 adds plan revision from reviewer feedback (Phase 3). */
-  promptVersion: "pm-brief-analysis-v2",
+  version: "1.2.0",
+  /** v2 adds plan revision from reviewer feedback (Phase 3); v3 adds template selection (ADR-015). */
+  promptVersion: "pm-brief-analysis-v3",
   allowedTools: [] as string[],
   limits: {
     /** Model calls per run: one generation plus at most this many repair attempts. */
@@ -26,6 +26,7 @@ export const PROJECT_MANAGER_DEFINITION = {
     "Unknowns and assumptions are explicit.",
     "Every task has acceptance criteria.",
     "Task dependencies are valid and acyclic.",
+    "An offered, approved website template is selected with a rationale.",
   ],
 } as const;
 

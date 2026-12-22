@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 
 import { api } from "../api/endpoints.js";
-import { label, timeAgo } from "../format.js";
+import { errorMessage, label, timeAgo } from "../format.js";
 import { useLive } from "../state/useLive.js";
 import StatusBadge from "./StatusBadge.vue";
 
@@ -22,6 +22,17 @@ const detail = useLive(
   { relevant: (e) => e.projectId === props.projectId },
 );
 const loop = computed(() => detail.data.value?.loops[0] ?? null);
+
+// Package this task's branch (ADR-015); progress and the report are in the project's Website panel.
+const delivery = ref<string | null>(null);
+async function packageBranch() {
+  try {
+    const created = await api.createDelivery(props.projectId, props.taskId);
+    delivery.value = `Packaging ${created.branch}; see Deliveries on the overview.`;
+  } catch (e) {
+    delivery.value = errorMessage(e);
+  }
+}
 </script>
 
 <template>
@@ -95,6 +106,13 @@ const loop = computed(() => detail.data.value?.loops[0] ?? null);
           <p class="muted small">{{ d.fixAttempts }} fix attempt(s)</p>
         </article>
       </template>
+
+      <p v-if="['in_review', 'completed'].includes(detail.data.value.task.status)" class="row">
+        <button type="button" class="secondary" data-testid="package-task" @click="packageBranch">
+          Package delivery
+        </button>
+        <span v-if="delivery" class="small muted" role="status">{{ delivery }}</span>
+      </p>
 
       <h3 class="row">
         <span class="grow">Runs</span>

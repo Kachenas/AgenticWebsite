@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "id": "vue-marketing",
+  "version": "1.0.0",
+  "name": "Vue marketing site",
+  "description": "A responsive single-page marketing site built with Vue 3: hero, services, about, testimonials, and contact details, all driven by one content file. Static output with no server.",
+  "status": "approved",
+  "stack": {
+    "frontend": "Vue 3 (vendored runtime, render functions)",
+    "backend": null
+  },
+  "capabilities": [
+    "single-page",
+    "responsive",
+    "seo-basics",
+    "accessibility-basics",
+    "content-editing-in-repo"
+  ],
+  "suitableFor": [
+    "Brochure and marketing sites for small businesses, studios, and professionals",
+    "Landing pages that present services and invite visitors to make contact by email or phone",
+    "Sites whose content is edited in the repository and published as static files"
+  ],
+  "notSuitableFor": [
+    "Forms that must be submitted to a server, bookings, payments, or user accounts",
+    "Content managed by non-developers through an admin interface",
+    "Many separate pages or a blog"
+  ],
+  "requirements": {
+    "toolchains": ["node", "npm"],
+    "network": false
+  },
+  "layers": [
+    {
+      "name": "vue-site"
+    }
+  ],
+  "customization": {
+    "paths": ["src/content/**", "src/styles/theme.css", "public/images/**", "public/favicon.svg"],
+    "guide": "Edit content in src/content/site.json (validated by the build), brand colours and fonts in src/styles/theme.css, and images in public/images. Add a section by adding an entry to sections with a known type; add a new section type by adding a component in src/components and registering it in src/App.js (a change to base code).",
+    "seeds": [
+      {
+        "file": "src/content/site.json",
+        "pointer": "/site/name",
+        "value": "{projectName}"
+      },
+      {
+        "file": "src/content/site.json",
+        "pointer": "/footer/text",
+        "value": "© {projectName}. All rights reserved."
+      }
+    ]
+  },
+  "checks": [
+    {
+      "id": "build",
+      "title": "Build the site",
+      "argv": ["npm", "run", "build"],
+      "requires": ["node", "npm"]
+    },
+    {
+      "id": "test",
+      "title": "Content, metadata, accessibility, and link checks",
+      "argv": ["npm", "test"],
+      "requires": ["node", "npm"]
+    }
+  ],
+  "buildOutput": "dist",
+  "preview": {
+    "kind": "script",
+    "script": "preview",
+    "port": 4173
+  },
+  "previewInstructions": [
+    "Requires Node.js 22 or later; there are no packages to install.",
+    "Run `npm run build` to build the site into dist/.",
+    "Run `npm run preview` and open http://127.0.0.1:4173/ (set PORT to change the port).",
+    "Deploy by copying dist/ to any static web host."
+  ],
+  "knownLimitations": [
+    "The page is rendered in the browser; without JavaScript only a short notice is shown.",
+    "Contact is by email and phone links; there is no form submission.",
+    "Vue is vendored as a prebuilt runtime (no Vite or single-file components) because workspaces cannot install packages."
+  ],
+  "contentHash": "4ef74c413eb1de87bbc0c53805d382f7c9d85439a7439c835142de76654bdd7e"
+}

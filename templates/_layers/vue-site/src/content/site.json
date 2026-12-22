@@ -1,0 +1,71 @@
+{
+  "site": {
+    "name": "Example Studio",
+    "tagline": "Websites that work as hard as you do",
+    "description": "Example Studio designs and builds fast, accessible websites for small businesses.",
+    "language": "en",
+    "url": "https://www.example.com"
+  },
+  "navigation": [
+    { "label": "Services", "target": "services" },
+    { "label": "About", "target": "about" },
+    { "label": "Clients", "target": "testimonials" },
+    { "label": "Contact", "target": "contact" }
+  ],
+  "hero": {
+    "heading": "A clear website for a growing business",
+    "subheading": "Replace this text with the one-sentence promise your visitors should remember.",
+    "primaryAction": { "label": "Get in touch", "target": "contact" },
+    "image": { "src": "/images/hero.svg", "alt": "Illustration of mountains under a sun" }
+  },
+  "sections": [
+    {
+      "id": "services",
+      "type": "features",
+      "heading": "What we offer",
+      "intro": "Three short statements about the most important services or benefits.",
+      "items": [
+        {
+          "title": "First service",
+          "description": "Describe the first service in one or two sentences."
+        },
+        {
+          "title": "Second service",
+          "description": "Describe the second service in one or two sentences."
+        },
+        {
+          "title": "Third service",
+          "description": "Describe the third service in one or two sentences."
+        }
+      ]
+    },
+    {
+      "id": "about",
+      "type": "text",
+      "heading": "About us",
+      "paragraphs": [
+        "Introduce the business: who you are, who you help, and what makes you different.",
+        "Add a second paragraph with credentials, history, or your way of working."
+      ]
+    },
+    {
+      "id": "testimonials",
+      "type": "quotes",
+      "heading": "What clients say",
+      "items": [
+        {
+          "quote": "Placeholder testimonial. Replace with a real quote used with permission.",
+          "author": "Client name"
+        }
+      ]
+    },
+    {
+      "id": "contact",
+      "type": "contact",
+      "heading": "Contact",
+      "intro": "Tell visitors how and when to reach you.",
+      "email": "hello@example.com"
+    }
+  ],
+  "footer": { "text": "© Example Studio. All rights reserved." }
+}

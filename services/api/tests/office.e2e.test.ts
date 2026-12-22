@@ -23,7 +23,9 @@ import {
 import {
   DocumentStore,
   TaskService,
+  WebsiteFactory,
   WorkflowEngine,
+  WorkspaceService,
   createCheckpointer,
   registerAgents,
   type Checkpointer,
@@ -36,7 +38,8 @@ import {
   type Telemetry,
 } from "@atlas/observability";
 import { LocalFileStorage } from "@atlas/storage";
-import { DockerBrowserRunner } from "@atlas/workspace";
+import { LOCAL_WORKSPACE_ENVIRONMENT, TemplateCatalog } from "@atlas/templates";
+import { DockerBrowserRunner, LocalDockerWorkspaceProvider } from "@atlas/workspace";
 import type { FastifyInstance } from "fastify";
 import { build, preview, type PreviewServer } from "vite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -90,6 +93,33 @@ beforeAll(async () => {
   checkpointer = await createCheckpointer(testDb.connectionString);
   const documents = new DocumentStore(testDb.db, new LocalFileStorage({ rootDir: storageRoot }));
   const tasks = new TaskService(testDb.db, documents, registry);
+  // Website templates (ADR-015): the plan selects one; no workspace is started in this flow.
+  const templates = {
+    catalog: await TemplateCatalog.load(),
+    environment: LOCAL_WORKSPACE_ENVIRONMENT,
+  };
+  const workspaceProvider = new LocalDockerWorkspaceProvider({
+    workspaceRoot: path.join(storageRoot, "workspaces"),
+  });
+  const factory = new WebsiteFactory({
+    db: testDb.db,
+    documents,
+    storage: new LocalFileStorage({ rootDir: storageRoot }),
+    workspaces: new WorkspaceService(testDb.db, workspaceProvider, {
+      image: workspaceProvider.image,
+      limits: {
+        cpus: 1,
+        memoryMb: 512,
+        pidsLimit: 128,
+        tmpfsMb: 64,
+        diskLimitMb: 512,
+        maxCommandSeconds: 30,
+        maxOutputBytes: 16_384,
+      },
+    }),
+    templates,
+    logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
+  });
   engine = new WorkflowEngine({
     db: testDb.db,
     documents,
@@ -101,6 +131,7 @@ beforeAll(async () => {
       usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
     }),
     agentId: agentIds.get("project-manager") ?? "",
+    templates,
     config: {
       model: "claude-opus-5-5",
       effort: "high",
@@ -115,6 +146,7 @@ beforeAll(async () => {
     readinessChecks: {},
     workflows: { engine, queries: new WorkflowQueries(testDb.db, documents) },
     tasks: { service: tasks, registry, agentIds },
+    factory,
     auth: {
       mode: "token",
       accessToken: TOKEN,
@@ -272,6 +304,7 @@ describe("Atlas Office in a real browser", () => {
       "performance measured",
       "3D asset failure falls back to the floor plan",
       "monitoring: components, budgets, and a request trace",
+      "website template chosen with the plan; catalog shown",
       "signed out",
     ]);
     expect(await readdir(outDir)).toEqual(

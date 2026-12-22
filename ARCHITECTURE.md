@@ -104,7 +104,7 @@ project-atlas/
 
 Keep package names and workspace boundaries consistent. Avoid creating empty abstractions without a current consumer.
 
-**Current state (Phase 9).** Implemented: `apps/office`, `services/api`, `services/orchestrator`, `services/agent-runtime`, and `packages/{config, contracts, database, agents, storage, tools, workspace, observability, evaluations}` (`packages/evaluations` holds the agent evaluation datasets planned under `tests/agent-evaluations`; ADR-014). Not yet created (no consumer): `services/worker`, `packages/{workflows, events, knowledge}`, `templates/`, `infrastructure/`, and the top-level `tests/` folders (tests live next to each package; the browser e2e test is in `services/api/tests`). Event schemas live in `packages/contracts`, the workspace provider and command policy in `packages/workspace` (ADR-009), and validated tools with authorization in `packages/tools`.
+**Current state (Phase 10).** Implemented: `apps/office`, `services/api`, `services/orchestrator`, `services/agent-runtime`, `packages/{config, contracts, database, agents, storage, tools, workspace, observability, evaluations, templates}` (`packages/evaluations` holds the agent evaluation datasets planned under `tests/agent-evaluations`; ADR-014), and `templates/{vue-marketing, vue-node, vue-laravel}` with shared layers in `templates/_layers/` (`packages/templates` loads and scaffolds them; ADR-015). Not yet created (no consumer): `services/worker`, `packages/{workflows, events, knowledge}`, `infrastructure/`, and the top-level `tests/` folders (tests live next to each package; the browser e2e test is in `services/api/tests`). Event schemas live in `packages/contracts`, the workspace provider and command policy in `packages/workspace` (ADR-009), and validated tools with authorization in `packages/tools`.
 
 ## 4. Runtime responsibilities
 
@@ -148,7 +148,7 @@ Responsibilities:
 
 The graph should store identifiers and compact structured state, not large source files or full artifact contents. Store those externally and refer to them by ID/path.
 
-Current state: the orchestrator runs embedded in the API process (ADR-007) until the worker service exists. The planning workflow is a LangGraph graph; developer runs (ADR-009) and the bounded QA → fix → re-verify loop (ADR-010) are in-process services whose state is fully persisted (`agent_runs`, `tasks`, `defects`, `qa_loops`) and reconciled after a restart. Moving them into LangGraph graphs and BullMQ workers is planned with the worker split.
+Current state: the orchestrator runs embedded in the API process (ADR-007) until the worker service exists. The planning workflow is a LangGraph graph; developer runs (ADR-009) and the bounded QA → fix → re-verify loop (ADR-010) are in-process services whose state is fully persisted (`agent_runs`, `tasks`, `defects`, `qa_loops`) and reconciled after a restart. Moving them into LangGraph graphs and BullMQ workers is planned with the worker split. The website factory (ADR-015) is another in-process service: plan approval records the template the Project Manager chose, scaffolds are made before the first developer task, and delivery packages are built in the background (deliveries left building by a stopped process are failed at startup).
 
 ### 4.4 Worker
 
@@ -189,6 +189,8 @@ Responsibilities:
 Initial provider: local Docker. Future providers may include VM-backed or cloud task execution.
 
 Implemented (ADR-009, ADR-010): `LocalDockerWorkspaceProvider` drives the Docker CLI with argument arrays. Git and file operations run inside the container (never on the host); file access is realpath-checked. Commands are argv arrays under the `workspace-commands.v1` policy (no shell; dependency installation and merges return `requires_approval`). The broker also serves a preview of a task worktree on the container's loopback, which the isolated QA browser container reaches by sharing that network namespace.
+
+Website factory (ADR-015): the approved template is scaffolded into the workspace repository as one commit on `main` (written inside the container, with `.atlas/template.lock.json` recording each file's blob id and role), before the first task branch is created. Baseline checks run the manifest's argv commands under the command policy in a throwaway detached worktree. Delivery packages take a `git archive` made inside the container (stored, never extracted on the host) and the built site read through the broker's file operations; the optional local preview serves that copy on loopback, one `*.localhost` origin per preview.
 
 ## 5. Agent execution model
 
@@ -348,7 +350,7 @@ Use PostgreSQL and Drizzle. UUID primary keys are recommended. Use UTC timestamp
 | `model_usage` | id, agent_run_id, provider, model, input_tokens, output_tokens, cached_tokens, estimated_cost, pricing_version |
 | `audit_logs` | id, project_id, actor_type, actor_id, action, target_type, target_id, metadata, created_at |
 
-Implemented so far (migrations `0000`–`0007`): all tables above except `users` and `project_members` (single local owner, ADR-011). Additional tables: `workflow_events` and `task_events` (timelines, with a `sequence` per stream), `defects` and `qa_loops` (ADR-010), and `trace_spans`, `component_heartbeats`, `evaluation_runs`, and `evaluation_results` (ADR-014). `projects.budget_usd` holds a per-project budget; `agent_runs` and `tool_calls` record their `trace_id`, and runs their owning `instance_id` and `last_activity_at`. `tasks` has `kind` (`work` | `defect`); `tool_calls` records every tool call, allowed or denied (ADR-009). Actors are recorded as `(type, id)` pairs.
+Implemented so far (migrations `0000`–`0008`): all tables above except `users` and `project_members` (single local owner, ADR-011). Additional tables: `workflow_events` and `task_events` (timelines, with a `sequence` per stream), `defects` and `qa_loops` (ADR-010), `trace_spans`, `component_heartbeats`, `evaluation_runs`, and `evaluation_results` (ADR-014), and `deliveries` (ADR-015). `projects.budget_usd` holds a per-project budget; `projects.template_*` the template from the approved plan and `workspaces.scaffold` the scaffold commit (ADR-015); `agent_runs` and `tool_calls` record their `trace_id`, and runs their owning `instance_id` and `last_activity_at`. `tasks` has `kind` (`work` | `defect`); `tool_calls` records every tool call, allowed or denied (ADR-009). Actors are recorded as `(type, id)` pairs.
 
 ### 8.2 Constraints and indexes
 
@@ -657,7 +659,7 @@ Each ADR should include:
 - Consequences.
 - Date/status.
 
-Recorded so far (see `docs/adr/README.md`): ADR-001 baseline stack; ADR-002 monorepo conventions; ADR-003 PostgreSQL host port; ADR-004 persistence conventions; ADR-005 storage adapter; ADR-006 agent execution and provider adapter; ADR-007 LangGraph planning workflow; ADR-008 tasks, delegation, and agent registry; ADR-009 workspace broker, Docker isolation, and coding runtime (Claude Agent SDK); ADR-010 QA browser, defects, and feedback loop; ADR-011 local owner authentication; ADR-012 realtime event delivery and the office; ADR-013 3D office and asset pipeline; ADR-014 observability, budgets, and agent evaluations.
+Recorded so far (see `docs/adr/README.md`): ADR-001 baseline stack; ADR-002 monorepo conventions; ADR-003 PostgreSQL host port; ADR-004 persistence conventions; ADR-005 storage adapter; ADR-006 agent execution and provider adapter; ADR-007 LangGraph planning workflow; ADR-008 tasks, delegation, and agent registry; ADR-009 workspace broker, Docker isolation, and coding runtime (Claude Agent SDK); ADR-010 QA browser, defects, and feedback loop; ADR-011 local owner authentication; ADR-012 realtime event delivery and the office; ADR-013 3D office and asset pipeline; ADR-014 observability, budgets, and agent evaluations; ADR-015 website factory, templates, and delivery packages (proposed).
 
 Record decisions such as:
 - Selecting LangGraph.js.

@@ -91,6 +91,18 @@ export const apiEnvSchema = z
     QA_MAX_FIX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(2),
     DEFAULT_PROJECT_BUDGET_USD: z.coerce.number().positive().max(10_000).default(20),
 
+    // Website factory (Phase 10, ADR-015).
+    /** Template catalog; defaults to `templates/` in the repository. */
+    TEMPLATES_DIR: z.preprocess(unsetIfEmpty, z.string().min(1).optional()),
+    /**
+     * Port for local previews of delivered sites (`http://p-<token>.localhost:<port>/`, loopback
+     * only). Unset: previews are off and deliveries carry run instructions only.
+     */
+    LOCAL_PREVIEW_PORT: z.preprocess(
+      unsetIfEmpty,
+      z.coerce.number().int().min(1_024).max(65_535).optional(),
+    ),
+
     // Observability (Phase 9, ADR-014).
     /**
      * OTLP/HTTP collector base URL (e.g. http://127.0.0.1:4318). Unset: traces are kept only in

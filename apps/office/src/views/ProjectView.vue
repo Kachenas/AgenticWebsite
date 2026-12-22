@@ -5,6 +5,7 @@ import { api } from "../api/endpoints.js";
 import ActivityTimeline from "../components/ActivityTimeline.vue";
 import ArtifactGrid from "../components/ArtifactGrid.vue";
 import BudgetPanel from "../components/monitoring/BudgetPanel.vue";
+import WebsitePanel from "../components/factory/WebsitePanel.vue";
 import StatusBadge from "../components/StatusBadge.vue";
 import TaskBoard from "../components/TaskBoard.vue";
 import TaskDetail from "../components/TaskDetail.vue";
@@ -44,6 +45,7 @@ const TABS: Tab[] = ["overview", "tasks", "activity", "artifacts"];
     </nav>
     <template v-if="tab === 'overview'">
       <WorkflowPanel :project-id="projectId" @plan-approved="tab = 'tasks'" />
+      <WebsitePanel :project-id="projectId" />
       <BudgetPanel :project-id="projectId" />
     </template>
     <div v-else-if="tab === 'tasks'" class="split">

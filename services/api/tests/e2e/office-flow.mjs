@@ -267,7 +267,19 @@ try {
   await page.getByTestId("budget-panel").getByTestId("budget-state").waitFor();
   step("monitoring: components, budgets, and a request trace");
 
-  // 13. Signing out ends the session.
+  // 13. Website factory (ADR-015): the approved plan selected a template; the catalog explains
+  // which templates can be used.
+  const website = page.getByTestId("website-panel");
+  await website.getByTestId("selected-template").getByText("Vue site with Node API").waitFor();
+  await website.getByTestId("scaffold-button").waitFor();
+  await page.screenshot({ path: `${OUT}/website.png`, fullPage: true });
+  await page.getByRole("link", { name: "Templates", exact: true }).click();
+  await page.getByTestId("template-vue-marketing").getByText("selectable").waitFor();
+  await page.getByTestId("template-vue-laravel").getByText("does not provide php").waitFor();
+  await page.screenshot({ path: `${OUT}/templates.png`, fullPage: true });
+  step("website template chosen with the plan; catalog shown");
+
+  // 14. Signing out ends the session.
   await page.getByRole("button", { name: "Sign out" }).click();
   await page.waitForURL(/\/login/);
   step("signed out");

@@ -33,8 +33,8 @@ const TEMPLATES: readonly DefinitionTemplate[] = [
     version: PROJECT_MANAGER_DEFINITION.version,
     promptVersion: PROJECT_MANAGER_DEFINITION.promptVersion,
     systemInstructions: PROJECT_MANAGER_SYSTEM_PROMPT,
-    inputSchemaId: "pm-brief-analysis-input.v2",
-    outputSchemaId: "project-manager-output.v1",
+    inputSchemaId: "pm-brief-analysis-input.v3",
+    outputSchemaId: "project-manager-output.v2",
     allowedTools: [
       "project.get",
       "project.update",
@@ -252,7 +252,7 @@ export function createAgentRegistry(models: RegistryModelConfig): AgentRegistry 
   if (byKey.size !== definitions.length) throw new Error("duplicate agent keys in registry");
   for (const definition of definitions) {
     const outputKnown =
-      definition.outputSchemaId === "project-manager-output.v1" ||
+      definition.outputSchemaId === "project-manager-output.v2" ||
       definition.outputSchemaId in SPECIALIST_OUTPUT_SCHEMAS;
     if (!outputKnown) {
       throw new Error(

@@ -26,7 +26,8 @@
     "clean": "turbo run clean",
     "test:integration": "turbo run test:integration --continue",
     "test:e2e": "turbo run build --filter=@atlas/office && turbo run test:e2e --filter=@atlas/api",
-    "eval": "turbo run build --filter=@atlas/evaluations... && pnpm --filter @atlas/evaluations eval"
+    "eval": "turbo run build --filter=@atlas/evaluations... && pnpm --filter @atlas/evaluations eval",
+    "templates": "turbo run build --filter=@atlas/templates... && pnpm --filter @atlas/templates templates"
   },
   "devDependencies": {
     "prettier": "^3.10.3",

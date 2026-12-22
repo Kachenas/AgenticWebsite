@@ -1,0 +1,16 @@
+/* Project theme: brand colours, fonts, and spacing. Customise here rather than in base.css. */
+:root {
+  --color-brand: #1f4e79;
+  --color-brand-contrast: #ffffff;
+  --color-accent: #f2c14e;
+  --color-text: #1b2430;
+  --color-muted: #4d5b6b;
+  --color-surface: #ffffff;
+  --color-surface-alt: #f4f7fb;
+  --color-border: #d5dde6;
+  --font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-heading: var(--font-body);
+  --radius: 12px;
+  --space: 1rem;
+  --container: 72rem;
+}

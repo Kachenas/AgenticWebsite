@@ -5,12 +5,17 @@ import {
   artifactSchema,
   atlasEventSchema,
   defectSchema,
+  deliveryDetailSchema,
+  deliverySchema,
   documentMetadataSchema,
   documentWithContentSchema,
   evaluationRunDetailSchema,
   evaluationRunSchema,
   monitoringOverviewSchema,
   projectBudgetSchema,
+  projectTemplateSchema,
+  scaffoldRecordSchema,
+  templateSummarySchema,
   taskTraceSchema,
   traceSchema,
   projectSchema,
@@ -108,4 +113,15 @@ export const api = {
   taskTrace: (taskId: string) => request("GET", `/tasks/${taskId}/trace`, taskTraceSchema),
   evaluations: () => list("/evaluations?limit=50", evaluationRunSchema),
   evaluation: (id: string) => request("GET", `/evaluations/${id}`, evaluationRunDetailSchema),
+
+  // Website factory: templates, scaffolds, deliveries (Phase 10, ADR-015)
+  templates: () => list("/templates", templateSummarySchema),
+  projectTemplate: (projectId: string) =>
+    request("GET", `/projects/${projectId}/template`, projectTemplateSchema),
+  scaffold: (projectId: string) =>
+    request("POST", `/projects/${projectId}/scaffold`, scaffoldRecordSchema, { runChecks: true }),
+  deliveries: (projectId: string) => list(`/projects/${projectId}/deliveries`, deliverySchema),
+  createDelivery: (projectId: string, taskId?: string) =>
+    request("POST", `/projects/${projectId}/deliveries`, deliverySchema, taskId ? { taskId } : {}),
+  delivery: (id: string) => request("GET", `/deliveries/${id}`, deliveryDetailSchema),
 };
