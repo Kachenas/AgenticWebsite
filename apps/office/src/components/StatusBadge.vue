@@ -1,60 +1,12 @@
 <script setup lang="ts">
 import { computed } from "vue";
 
-import { label } from "../format.js";
+import { label, statusTone, type Tone } from "../format.js";
 
-const props = defineProps<{ status: string }>();
+/** `tone` overrides the colour derived from the status (e.g. a role that is not run yet). */
+const props = defineProps<{ status: string; tone?: Tone }>();
 
-const tone = computed(() => {
-  const s = props.status;
-  if (
-    [
-      "completed",
-      "approved",
-      "passed",
-      "qa_passed",
-      "implemented",
-      "verified",
-      "ready",
-      "online",
-      "active",
-    ].includes(s)
-  )
-    return "good";
-  if (
-    ["failed", "rejected", "escalated", "qa_failed", "cancelled", "offline", "critical"].includes(s)
-  )
-    return "bad";
-  if (
-    [
-      "waiting",
-      "blocked",
-      "in_review",
-      "needs_review",
-      "paused",
-      "pending",
-      "open",
-      "major",
-      "connecting",
-    ].includes(s)
-  )
-    return "warn";
-  if (
-    [
-      "running",
-      "working",
-      "thinking",
-      "planning",
-      "testing",
-      "reviewing",
-      "starting",
-      "queued",
-      "in_progress",
-    ].includes(s)
-  )
-    return "busy";
-  return "neutral";
-});
+const tone = computed(() => props.tone ?? statusTone(props.status));
 </script>
 
 <template>

@@ -485,7 +485,7 @@ Update this table as work is completed.
 | 5. Workspace/coding runtime | Complete (ADR-009 accepted) — live Agent SDK run deferred until all phases are done | Isolation baseline verified against real Docker; developer runs with fake runtime; `pnpm test:integration` passes |
 | 6. QA feedback loop | Complete (ADR-010 accepted) — live QA planner run deferred until all phases are done | Isolated Playwright runs against workspace previews; defects with evidence; bounded loop with escalation; `pnpm test:integration` passes |
 | 7. Office dashboard | Complete (ADR-011, ADR-012 accepted) | Vue office; token sessions; realtime via event-table outbox; browser e2e (`pnpm test:e2e`) covers the first project flow, live updates, and reconnect resync |
-| 8. 3D office | Not started | State-driven avatars |
+| 8. 3D office | Implemented — pending review (ADR-013 proposed) | Lazy Three.js office with role-placed, state-driven avatars from persisted runs; floor-plan fallback; measured at 60 fps on the target MacBook (M4); browser e2e covers placement, selection, state changes, and asset failure |
 | 9. Observability/evaluations | Not started | Traces, costs, evaluation results |
 | 10. Website factory | Not started | Repeatable website delivery |
 | 11. Hardening | Not started | Security and recovery test evidence |
@@ -507,4 +507,4 @@ Start with **Phase 0 — Repository and decisions**.
 
 Do not build agents, the 3D office, or cloud infrastructure in the first coding task. Establish a clean monorepo, tooling, documentation, environment conventions, and local infrastructure entry point first.
 
-**Current position (2026-12-22):** Phases 0–7 are complete, and the first vertical slice (§3) and its acceptance test are met through the office dashboard. Next: **Phase 8 — Three.js 3D office**. Deferred until all phases are done: live model runs (the Project Manager smoke test, Claude Agent SDK developer run, and QA planner run); all automated tests use offline providers.
+**Current position (2026-12-22):** Phases 0–7 are complete, and the first vertical slice (§3) and its acceptance test are met through the office dashboard. **Phase 8 — Three.js 3D office** is implemented and awaiting review of ADR-013. Next: **Phase 9 — Observability, budgets, and evaluations**. Deferred until all phases are done: live model runs (the Project Manager smoke test, Claude Agent SDK developer run, and QA planner run); all automated tests use offline providers.

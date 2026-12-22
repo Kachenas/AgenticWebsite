@@ -328,3 +328,213 @@ label {
     align-items: stretch;
   }
 }
+
+/* ------------------------------------------------------------------ office (Phase 8) */
+.office-header {
+  margin-bottom: 0.2rem;
+}
+.office-header h1 {
+  margin-bottom: 0.4rem;
+}
+.office-header .tabs {
+  margin: 0;
+}
+.perf-toggle {
+  font-weight: 400;
+  display: flex;
+  align-items: center;
+}
+.room-nav {
+  flex-wrap: wrap;
+}
+.office-split {
+  grid-template-columns: minmax(0, 3fr) minmax(300px, 1fr);
+}
+.office-stage {
+  position: relative;
+  height: min(72vh, 760px);
+  min-height: 420px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--card);
+}
+.office-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+.office-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.office-label,
+.office-room-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: auto;
+  will-change: transform;
+  color: var(--text);
+  background: color-mix(in srgb, var(--card) 92%, transparent);
+  border: 1px solid var(--line);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 12%);
+}
+.office-label {
+  display: grid;
+  grid-template-columns: auto auto;
+  column-gap: 0.35rem;
+  align-items: center;
+  padding: 0.2rem 0.5rem;
+  border-radius: 8px;
+  font-size: 0.75rem;
+  max-width: 190px;
+  text-align: left;
+}
+.office-label strong {
+  white-space: nowrap;
+}
+.office-label .dot {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: var(--muted);
+  grid-row: span 2;
+}
+.office-label .dot.good {
+  background: var(--good);
+}
+.office-label .dot.bad {
+  background: var(--bad);
+}
+.office-label .dot.warn {
+  background: var(--warn);
+}
+.office-label .dot.busy {
+  background: var(--busy);
+}
+.office-label .state {
+  grid-column: 2;
+  color: var(--muted);
+}
+.office-label .detail {
+  grid-column: 1 / span 2;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.office-label.inactive {
+  opacity: 0.65;
+}
+.office-label[aria-pressed="true"] {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent);
+}
+.office-room-label {
+  padding: 0.1rem 0.45rem;
+  border-radius: 6px;
+  font-size: 0.72rem;
+  display: flex;
+  gap: 0.4rem;
+  opacity: 0.9;
+}
+.office-room-label .indicator {
+  color: var(--accent);
+  font-weight: 600;
+}
+.office-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  color: var(--muted);
+}
+.office-perf {
+  position: absolute;
+  right: 0.5rem;
+  bottom: 0.5rem;
+  margin: 0;
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.15rem 0.6rem;
+  padding: 0.5rem 0.7rem;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--card) 94%, transparent);
+  border: 1px solid var(--line);
+}
+.office-perf dt {
+  color: var(--muted);
+}
+.office-perf dd {
+  margin: 0;
+}
+.perf-asset {
+  display: block;
+}
+.floor-plan {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+.plan-room {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0.7rem 0.8rem;
+  min-height: 160px;
+}
+.plan-room.focused {
+  outline: 2px solid var(--accent);
+}
+.plan-room h3 {
+  margin: 0;
+}
+.plan-room p {
+  margin: 0.15rem 0 0.4rem;
+}
+.plan-room .indicator {
+  color: var(--accent);
+  font-weight: 600;
+}
+.plan-agent {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.15rem;
+  width: 100%;
+  margin-bottom: 0.4rem;
+  text-align: left;
+  background: var(--bg);
+  color: var(--text);
+  border-color: var(--line);
+}
+.plan-agent.inactive {
+  opacity: 0.65;
+}
+.plan-agent.selected {
+  border-color: var(--accent);
+}
+.roster-agent {
+  width: 100%;
+  color: var(--text);
+  text-align: left;
+}
+@media (max-width: 900px) {
+  .floor-plan {
+    grid-template-columns: 1fr;
+  }
+  .office-split {
+    grid-template-columns: 1fr;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .office-label,
+  .office-room-label {
+    will-change: auto;
+  }
+}

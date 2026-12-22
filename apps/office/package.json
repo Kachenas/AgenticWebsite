@@ -11,12 +11,14 @@
     "typecheck": "vue-tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.node.json",
     "lint": "eslint .",
     "test": "vitest run",
+    "assets:build": "ATLAS_UPDATE_ASSETS=1 vitest run src/office3d/assets.node.test.ts",
     "clean": "rm -rf dist coverage .turbo"
   },
   "devDependencies": {
     "@atlas/config": "workspace:*",
     "@eslint/js": "^10.0.1",
     "@types/node": "^26.6.12",
+    "@types/three": "~0.187.0",
     "@vitejs/plugin-vue": "^6.1.2",
     "@vue/test-utils": "^2.6.0",
     "eslint": "^10.17.0",
@@ -34,6 +36,7 @@
   "dependencies": {
     "@atlas/contracts": "workspace:*",
     "socket.io-client": "^4.8.4",
+    "three": "~0.187.0",
     "vue": "^3.5.48",
     "vue-router": "^5.7.6",
     "zod": "^4.6.7"

@@ -26,6 +26,22 @@ const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
 page.setDefaultTimeout(20_000);
 const consoleErrors = [];
 page.on("console", (m) => m.type() === "error" && consoleErrors.push(m.text()));
+// three.js and the office models must not load until the office is opened (Phase 8).
+const lazyRequests = [];
+page.on("request", (r) => {
+  if (/\/assets\/(scene-[^/]*\.js|[^/]*\.glb)$/.test(new URL(r.url()).pathname))
+    lazyRequests.push(r.url());
+});
+const AGENTS = [
+  "project-manager",
+  "ui-ux-designer",
+  "software-architect",
+  "full-stack-developer",
+  "qa-engineer",
+  "code-reviewer",
+  "devops-engineer",
+];
+let perf;
 
 try {
   // 1. Unauthenticated users land on sign-in; a wrong token is refused.
@@ -128,14 +144,121 @@ try {
   if (anonymous.status !== 401) throw new Error(`anonymous decision returned ${anonymous.status}`);
   step("anonymous approval decision refused (401)");
 
-  // 11. Signing out ends the session.
+  // 11. The 3D office: lazy, placed by role, driven only by backend state, safe to lose.
+  if (lazyRequests.length > 0) throw new Error(`3D code loaded early: ${lazyRequests.join(", ")}`);
+  await page.getByRole("link", { name: "Office", exact: true }).click();
+  await page.getByTestId("roster-project-manager").waitFor();
+  const stage = page.locator('[data-testid="office-stage"]');
+  await stage.waitFor();
+  await page
+    .locator('[data-testid="office-stage"][data-state="ready"], [data-testid="office-failure"]')
+    .first()
+    .waitFor({ timeout: 30_000 });
+  if ((await stage.getAttribute("data-state")) !== "ready")
+    throw new Error(`3D office failed: ${await page.getByTestId("office-failure").innerText()}`);
+  for (const key of AGENTS) await page.locator(`.office-label[data-agent="${key}"]`).waitFor();
+  step("3D office loaded lazily; every agent placed");
+
+  const canvasBox = await page.locator(".office-canvas").boundingBox();
+  const at = async (key) => {
+    const label = page.locator(`.office-label[data-agent="${key}"]`);
+    return {
+      x: Number(await label.getAttribute("data-x")),
+      y: Number(await label.getAttribute("data-y")),
+    };
+  };
+  const onCanvas = (p) => p.x >= 0 && p.y >= 0 && p.x <= canvasBox.width && p.y <= canvasBox.height;
+  await page
+    .getByRole("navigation", { name: "Rooms" })
+    .getByRole("button", { name: "Executive office" })
+    .click();
+  await page.waitForTimeout(900);
+  if (!onCanvas(await at("project-manager"))) throw new Error("PM is not in the executive office");
+  for (const key of ["full-stack-developer", "qa-engineer", "devops-engineer"])
+    if (onCanvas(await at(key))) throw new Error(`${key} is visible in the executive office`);
+  step("agents sit in their role's room");
+
+  // Nothing runs: the avatar stays idle (no invented activity).
+  const pmLabel = (status) =>
+    page.locator(
+      `.office-label[data-agent="project-manager"]${status ? `[data-status="${status}"]` : ""}`,
+    );
+  await pmLabel("idle").waitFor({ timeout: 15_000 });
+  for (let i = 0; i < 6; i++) {
+    const status = await pmLabel().getAttribute("data-status");
+    if (status !== "idle") throw new Error(`PM avatar shows ${status} with no run`);
+    await page.waitForTimeout(250);
+  }
+  // Start a real (offline) Project Manager run elsewhere; the avatar must follow it.
+  const other = await (
+    await api("/projects", { method: "POST", body: JSON.stringify({ name: "Office e2e" }) })
+  ).json();
+  const started = await api(`/projects/${other.id}/workflows`, {
+    method: "POST",
+    body: JSON.stringify({
+      brief:
+        "Build a small portfolio website for a photographer with a gallery and a contact form.",
+    }),
+  });
+  if (!started.ok) throw new Error(`workflow start failed ${started.status}`);
+  await pmLabel("completed").waitFor({ timeout: 30_000 });
+  const pmRuns = (await (await api("/agents/project-manager/runs?limit=1")).json()).items;
+  if (pmRuns[0]?.status !== "completed" || pmRuns[0]?.projectId !== other.id)
+    throw new Error(`PM avatar completed but the latest run is ${pmRuns[0]?.status}`);
+
+  // Select the avatar by clicking it in the scene: the profile shows that run.
+  const pm = await at("project-manager");
+  await page.mouse.click(canvasBox.x + pm.x, canvasBox.y + pm.y);
+  const profile = page.locator('[data-testid="agent-profile"][data-agent="project-manager"]');
+  await profile.waitFor();
+  const shownRun = await profile.getByTestId("profile-run").getAttribute("data-run");
+  if (shownRun !== pmRuns[0].id)
+    throw new Error(`profile shows run ${shownRun}, not ${pmRuns[0].id}`);
+  await page.screenshot({ path: `${OUT}/office.png` });
+  step("clicking an avatar shows its agent and current run");
+
+  // The celebration is brief: back to idle once the persisted run has been over for a while.
+  await pmLabel("idle").waitFor({ timeout: 20_000 });
+  step("avatar state follows backend runs");
+
+  // Performance, measured in this browser.
+  await page
+    .getByRole("navigation", { name: "Rooms" })
+    .getByRole("button", { name: "Whole office" })
+    .click();
+  await page.getByLabel("Performance").check();
+  await page.waitForTimeout(4_000);
+  const perfPanel = page.getByTestId("office-perf");
+  perf = {
+    fps: Number(await perfPanel.getAttribute("data-fps")),
+    frameMsP95: Number(await perfPanel.getAttribute("data-frame-p95")),
+    drawCalls: Number(await perfPanel.getAttribute("data-draw-calls")),
+    readyMs: Number(await perfPanel.getAttribute("data-ready-ms")),
+  };
+  await page.screenshot({ path: `${OUT}/office-overview.png` });
+  step("performance measured");
+
+  // If the 3D assets cannot load, the office falls back and the dashboard keeps working.
+  const brokenContext = await browser.newContext({ viewport: { width: 1400, height: 1000 } });
+  await brokenContext.addCookies(await page.context().cookies());
+  const broken = await brokenContext.newPage();
+  await broken.route("**/*.glb", (route) => route.abort());
+  await broken.goto(`${BASE}/office`);
+  await broken.getByTestId("office-failure").waitFor();
+  await broken.getByTestId("floor-plan").locator('[data-agent="project-manager"]').waitFor();
+  await broken.getByRole("link", { name: "Projects" }).click();
+  await broken.getByRole("heading", { name: "Projects" }).waitFor();
+  await brokenContext.close();
+  step("3D asset failure falls back to the floor plan");
+
+  // 12. Signing out ends the session.
   await page.getByRole("button", { name: "Sign out" }).click();
   await page.waitForURL(/\/login/);
   step("signed out");
 
   if (consoleErrors.some((e) => !e.includes("401")))
     throw new Error(`console errors: ${consoleErrors.join(" | ")}`);
-  process.stdout.write(JSON.stringify({ ok: true, steps }));
+  process.stdout.write(JSON.stringify({ ok: true, steps, perf }));
 } catch (error) {
   await page.screenshot({ path: `${OUT}/failure.png`, fullPage: true }).catch(() => undefined);
   fs.writeFileSync(`${OUT}/failure.txt`, `${error?.stack ?? error}\nsteps: ${steps.join(" > ")}\n`);

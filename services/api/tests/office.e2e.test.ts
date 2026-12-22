@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -171,6 +171,17 @@ afterAll(async () => {
 });
 
 describe("Atlas Office in a real browser", () => {
+  it("keeps three.js out of the dashboard's entry bundle", async () => {
+    const html = await readFile(path.join(OFFICE_DIR, "dist/index.html"), "utf8");
+    const entries = [...html.matchAll(/assets\/[^"]+\.js/g)].map((m) => m[0]);
+    expect(entries.length).toBeGreaterThan(0);
+    for (const entry of entries) {
+      expect(await readFile(path.join(OFFICE_DIR, "dist", entry), "utf8")).not.toContain(
+        "WebGLRenderer",
+      );
+    }
+  });
+
   it("runs the first project flow, stays live, and recovers after reconnecting", async () => {
     const image = new DockerBrowserRunner().image;
     let stdout: string;
@@ -201,7 +212,12 @@ describe("Atlas Office in a real browser", () => {
     } catch (error) {
       stdout = (error as { stdout?: string }).stdout ?? "";
     }
-    const result = JSON.parse(stdout || "{}") as { ok?: boolean; steps?: string[]; error?: string };
+    const result = JSON.parse(stdout || "{}") as {
+      ok?: boolean;
+      steps?: string[];
+      error?: string;
+      perf?: { fps: number; frameMsP95: number; drawCalls: number; readyMs: number } | null;
+    };
     expect(result.error ?? null).toBeNull();
     expect(result.steps).toEqual([
       "signed in; live connection online",
@@ -214,10 +230,20 @@ describe("Atlas Office in a real browser", () => {
       "activity timeline",
       "approval inbox and agent directory",
       "anonymous approval decision refused (401)",
+      "3D office loaded lazily; every agent placed",
+      "agents sit in their role's room",
+      "clicking an avatar shows its agent and current run",
+      "avatar state follows backend runs",
+      "performance measured",
+      "3D asset failure falls back to the floor plan",
       "signed out",
     ]);
     expect(await readdir(outDir)).toEqual(
-      expect.arrayContaining(["plan-review.png", "activity.png"]),
+      expect.arrayContaining(["plan-review.png", "activity.png", "office.png"]),
     );
+    // Software-rendered WebGL in a container: a floor, not the target-machine figure (ADR-013).
+    process.stdout.write(`office perf (container, SwiftShader): ${JSON.stringify(result.perf)}\n`);
+    expect(result.perf?.fps).toBeGreaterThan(0);
+    expect(result.perf?.drawCalls).toBeLessThan(150);
   });
 });

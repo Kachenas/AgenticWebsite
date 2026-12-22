@@ -1,13 +1,13 @@
 # Project Atlas
 
 A local-first, agentic website-development system: **Atlas Engine** (projects, workflows, agents,
-tools, isolated workspaces, events, approvals) and **Atlas Office** (management dashboard and,
-later, a 3D office that visualizes real agent state).
+tools, isolated workspaces, events, approvals) and **Atlas Office** (management dashboard and a
+3D office that visualizes real agent state).
 
-> **Current phase:** 4 — Tasks and specialist agents. Approving a plan creates owned, dependency-ordered
-> tasks; completion requires evidence for every acceptance criterion; each task has a structured,
-> context-scoped handoff for its agent. All seven agent roles are registered (only the Project
-> Manager executes so far).
+> **Current phase:** 8 — Three.js 3D office (implemented, ADR-013 proposed). Phases 0–7 are
+> complete: planning with the Project Manager, tasks and specialist agents, isolated developer
+> workspaces, independent QA with a bounded fix loop, and the realtime office dashboard. The
+> Project Manager, Developer, and QA agents execute; the other roles are registered.
 
 ## Source-of-truth documents
 
@@ -91,6 +91,18 @@ curl -X POST http://127.0.0.1:3000/projects \
 curl http://127.0.0.1:3000/projects
 ```
 
+### The 3D office (Phase 8)
+
+Open **Office** in the dashboard. Each agent sits at its role's desk (executive office, design
+studio, engineering, QA lab, DevOps), and its animation follows its persisted runs only. Click an
+avatar or its label for the agent's current task and run. Use **Floor plan** for a non-3D view;
+the office switches to it automatically when WebGL or the 3D assets are unavailable. The
+**Performance** checkbox (or `/office?perf`) shows frame rate, draw calls, and asset load times.
+
+The models in `apps/office/src/office3d/assets/` are generated from code; after changing the
+layout or the avatar, run `pnpm --filter @atlas/office assets:build` and commit the GLBs (a test
+fails when they are stale). See ADR-013.
+
 ## Commands
 
 | Command                        | What it does                                                         |
@@ -116,7 +128,7 @@ Run a command in one workspace: `pnpm --filter @atlas/contracts test`.
 
 ```text
 apps/
-  office/      # @atlas/office — Vue 3 dashboard (projects, tasks, approvals, agents, activity)
+  office/      # @atlas/office — Vue 3 dashboard and Three.js 3D office (projects, tasks, approvals, agents)
 services/
   api/           # @atlas/api — Fastify HTTP API and in-process planning runs
   agent-runtime/ # @atlas/agent-runtime — model and coding-runtime adapters (Anthropic, Agent SDK, fake)
@@ -207,7 +219,7 @@ Errors share one shape: `{ "error": { "code", "message", "requestId", "issues?" 
 
 | Service    | Port | Notes                                 |
 | ---------- | ---- | ------------------------------------- |
-| Vue office | 5173 | Phase 7, `pnpm dev:office`            |
+| Vue office | 5173 | Phase 7–8, `pnpm dev:office`          |
 | API        | 3000 | Phase 1–2                             |
 | PostgreSQL | 5442 | Phase 1, bound to 127.0.0.1 (ADR-003) |
 | Redis      | 6379 | Phase 1, bound to 127.0.0.1           |

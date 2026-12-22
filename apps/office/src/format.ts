@@ -30,3 +30,50 @@ export function eventSummary(payload: Record<string, unknown>): string {
   }
   return "";
 }
+
+export type Tone = "good" | "bad" | "warn" | "busy" | "neutral";
+
+const TONES: Record<Exclude<Tone, "neutral">, readonly string[]> = {
+  good: [
+    "completed",
+    "approved",
+    "passed",
+    "qa_passed",
+    "implemented",
+    "verified",
+    "ready",
+    "online",
+    "active",
+  ],
+  bad: ["failed", "rejected", "escalated", "qa_failed", "cancelled", "offline", "critical"],
+  warn: [
+    "waiting",
+    "blocked",
+    "in_review",
+    "needs_review",
+    "paused",
+    "pending",
+    "open",
+    "major",
+    "connecting",
+  ],
+  busy: [
+    "running",
+    "working",
+    "thinking",
+    "planning",
+    "testing",
+    "reviewing",
+    "starting",
+    "queued",
+    "in_progress",
+  ],
+};
+
+/** Colour family for a status, shared by badges and the 3D office indicators. */
+export function statusTone(status: string): Tone {
+  for (const tone of ["good", "bad", "warn", "busy"] as const) {
+    if (TONES[tone].includes(status)) return tone;
+  }
+  return "neutral";
+}

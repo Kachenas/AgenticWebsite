@@ -19,5 +19,9 @@ export default defineConfig({
   plugins: [vue()],
   server: { host: "127.0.0.1", port: 5173, strictPort: true, proxy },
   preview: { host: "127.0.0.1", port: 4174, strictPort: true, proxy },
-  build: { sourcemap: true },
+  build: {
+    sourcemap: true,
+    // The lazily loaded 3D office chunk is three.js itself (~650 kB, ~165 kB gzipped).
+    chunkSizeWarningLimit: 700,
+  },
 });

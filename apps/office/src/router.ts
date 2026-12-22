@@ -15,6 +15,8 @@ export const router = createRouter({
     { path: "/projects/:projectId", name: "project", component: ProjectView, props: true },
     { path: "/approvals", name: "approvals", component: ApprovalsView },
     { path: "/agents", name: "agents", component: AgentsView },
+    // Lazy: the office (and three.js inside it) never delays the rest of the dashboard.
+    { path: "/office", name: "office", component: () => import("./views/OfficeView.vue") },
   ],
 });
 
