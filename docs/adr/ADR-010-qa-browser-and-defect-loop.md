@@ -1,8 +1,8 @@
 # ADR-010: Independent QA browser, defects, and the bounded feedback loop
 
-- **Status:** Proposed — awaiting project owner approval
+- **Status:** Accepted
 - **Date:** 2026-12-22
-- **Deciders:** Technical lead (proposal); project owner (approval)
+- **Deciders:** Technical lead (proposal); project owner (approved 2026-12-22)
 
 ## Context
 
