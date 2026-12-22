@@ -52,6 +52,12 @@ export interface GraphDeps extends AgentStepDeps {
   isPauseRequested(workflowRunId: string): Promise<boolean>;
   signalFor(workflowRunId: string): AbortSignal;
   abortReasonFor(workflowRunId: string): AbortReason | undefined;
+  /**
+   * Project `phase` onto the workflow record (recording `workflow.phase_changed` if it changed).
+   * Called at the start of every node, before its side effects, so the timeline cannot show a
+   * node's events ahead of the phase change that led to it.
+   */
+  recordPhase(workflowRunId: string, phase: WorkflowPhase): Promise<void>;
 }
 
 /** Resume payloads, validated because they cross the API → graph boundary. */
@@ -74,9 +80,20 @@ export function buildPlanningGraph(deps: GraphDeps, checkpointer: BaseCheckpoint
    * so resume values can never be matched to the wrong interrupt.
    */
   async function gate(state: PlanningStateValue): Promise<void> {
+    await begin(state);
     if (await deps.isPauseRequested(state.workflowRunId)) {
       interrupt({ type: "paused" } satisfies PendingAction);
     }
+  }
+
+  /**
+   * Record the phase the previous step produced before this step does anything else. The engine
+   * also syncs after each streamed update, but the stream is buffered: the graph may already be
+   * running the next step, whose events would otherwise land before the phase change.
+   * Idempotent, so re-executed steps record nothing new.
+   */
+  async function begin(state: PlanningStateValue): Promise<void> {
+    await deps.recordPhase(state.workflowRunId, state.phase);
   }
 
   const intake = async (state: PlanningStateValue) => {
@@ -106,7 +123,8 @@ export function buildPlanningGraph(deps: GraphDeps, checkpointer: BaseCheckpoint
     return { analysisCount: index, lastResult: result, phase };
   };
 
-  const awaitClarification = (state: PlanningStateValue) => {
+  const awaitClarification = async (state: PlanningStateValue) => {
+    await begin(state);
     const result = state.lastResult;
     if (result?.kind !== "clarification_needed") throw new Error("no clarification request");
     const { responseDocumentId } = interruptFor(
@@ -129,7 +147,8 @@ export function buildPlanningGraph(deps: GraphDeps, checkpointer: BaseCheckpoint
     };
   };
 
-  const awaitRetry = (state: PlanningStateValue) => {
+  const awaitRetry = async (state: PlanningStateValue) => {
+    await begin(state);
     const result = state.lastResult;
     if (result?.kind !== "failed") throw new Error("no failure to retry");
     interruptFor(
@@ -176,7 +195,8 @@ export function buildPlanningGraph(deps: GraphDeps, checkpointer: BaseCheckpoint
     return { approvalId: approval.id, phase: "approval" as const };
   };
 
-  const awaitApproval = (state: PlanningStateValue) => {
+  const awaitApproval = async (state: PlanningStateValue) => {
+    await begin(state);
     const result = state.lastResult;
     if (result?.kind !== "plan" || !state.approvalId) throw new Error("no approval pending");
     const { decision, comment } = interruptFor(
@@ -238,7 +258,10 @@ export function buildPlanningGraph(deps: GraphDeps, checkpointer: BaseCheckpoint
     return { phase: "completed" as const };
   };
 
-  const closeRejected = () => ({ phase: "completed" as const });
+  const closeRejected = async (state: PlanningStateValue) => {
+    await begin(state);
+    return { phase: "completed" as const };
+  };
 
   return new StateGraph(PlanningState)
     .addNode("intake", intake)

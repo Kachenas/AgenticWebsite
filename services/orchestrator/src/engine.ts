@@ -12,6 +12,7 @@ import {
   type PendingAction,
   type SubmitClarificationsInput,
   type WorkflowEventType,
+  type WorkflowPhase,
   type WorkflowRun,
   type WorkflowRunStatus,
   type WorkflowSummary,
@@ -99,7 +100,9 @@ function resumeWith(value: Record<string, unknown>): ResumeInput {
  *   duplicate or concurrent requests fail with `conflict` instead of resuming twice.
  * - Executions of one workflow are serialised.
  * - After each step the mirror (`workflow_runs`) is synced from the checkpointed state and
- *   timeline events are recorded.
+ *   timeline events are recorded. Each node also records the phase it enters before its own
+ *   side effects (`recordPhase`), because the stream is buffered and the next node may already
+ *   be running; both paths share the row lock, so phase events are ordered and never doubled.
  */
 export class WorkflowEngine {
   private readonly graph: PlanningGraph;
@@ -122,6 +125,7 @@ export class WorkflowEngine {
           const reason: unknown = this.executions.get(id)?.controller.signal.reason;
           return reason === "cancelled" || reason === "shutdown" ? reason : undefined;
         },
+        recordPhase: (id, phase) => this.recordPhase(id, phase),
       },
       deps.checkpointer,
     );
@@ -562,23 +566,29 @@ export class WorkflowEngine {
   private async sync(workflowRunId: string, options: { final: boolean }): Promise<void> {
     const workflow = await getWorkflowRun(this.deps.db, workflowRunId);
     if (!workflow || !ACTIVE_WORKFLOW_STATUS_LIST.includes(workflow.status)) return;
-    const snapshot = await this.graph.getState({ configurable: { thread_id: workflow.threadId } });
-    const values = snapshot.values as Partial<PlanningStateValue>;
-    const interrupts = snapshot.tasks.flatMap((task) => task.interrupts);
-    const pendingParse = interrupts[0] ? pendingActionSchema.safeParse(interrupts[0].value) : null;
-    const pending = pendingParse?.success ? pendingParse.data : null;
-
-    let status: WorkflowRunStatus = "running";
-    if (options.final) {
-      if (pending) status = pending.type === "paused" ? "paused" : "waiting";
-      else if (snapshot.next.length === 0) status = "completed";
-    }
-
-    const outcome =
-      status === "completed" ? (values.decision === "approved" ? "approved" : "rejected") : null;
-    const summary = this.summaryFromState(values);
-
     await this.deps.db.transaction(async (tx) => {
+      // Read the checkpoint only after locking the row: node-start phase updates (graph.ts
+      // `begin`) take the same lock, so a stale snapshot can never move the phase backwards.
+      if (!(await getWorkflowRun(tx, workflowRunId, { forUpdate: true }))) return;
+      const snapshot = await this.graph.getState({
+        configurable: { thread_id: workflow.threadId },
+      });
+      const values = snapshot.values as Partial<PlanningStateValue>;
+      const interrupts = snapshot.tasks.flatMap((task) => task.interrupts);
+      const pendingParse = interrupts[0]
+        ? pendingActionSchema.safeParse(interrupts[0].value)
+        : null;
+      const pending = pendingParse?.success ? pendingParse.data : null;
+
+      let status: WorkflowRunStatus = "running";
+      if (options.final) {
+        if (pending) status = pending.type === "paused" ? "paused" : "waiting";
+        else if (snapshot.next.length === 0) status = "completed";
+      }
+
+      const outcome =
+        status === "completed" ? (values.decision === "approved" ? "approved" : "rejected") : null;
+      const summary = this.summaryFromState(values);
       const result = await updateWorkflowRun(tx, workflowRunId, ACTIVE_WORKFLOW_STATUS_LIST, {
         status,
         currentPhase: values.phase ?? workflow.currentPhase,
@@ -613,6 +623,21 @@ export class WorkflowEngine {
           targetId: after.id,
           metadata: { outcome },
           correlationId: after.correlationId,
+        });
+      }
+    });
+  }
+
+  /** Node-start phase projection (see `GraphDeps.recordPhase`). */
+  private async recordPhase(workflowRunId: string, phase: WorkflowPhase): Promise<void> {
+    await this.deps.db.transaction(async (tx) => {
+      const result = await updateWorkflowRun(tx, workflowRunId, ACTIVE_WORKFLOW_STATUS_LIST, {
+        currentPhase: phase,
+      });
+      if (result && result.before.currentPhase !== result.after.currentPhase) {
+        await this.event(tx, result.after, "workflow.phase_changed", {
+          from: result.before.currentPhase,
+          to: result.after.currentPhase,
         });
       }
     });
