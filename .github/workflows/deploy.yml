@@ -1,0 +1,110 @@
+# Deployment (ADR-017). Manual only, per environment. Each GitHub environment holds variables
+# from `terraform output` (AWS_REGION, AWS_DEPLOY_ROLE_ARN, APP_SUBNETS, API_SECURITY_GROUP,
+# OFFICE_BUCKET, CLOUDFRONT_DISTRIBUTION_ID) and, for production, required reviewers: deploying is
+# a protected action (AGENTS.md §9). Credentials are short-lived (OIDC); no AWS keys are stored in
+# GitHub. Infrastructure changes are not deployed here: an operator applies a reviewed plan.
+name: deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        type: choice
+        options: [staging, production]
+        required: true
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: ${{ inputs.environment }}
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      TAG: ${{ github.sha }}
+      CLUSTER: atlas-${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push images (immutable tags)
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          set -euo pipefail
+          docker build -f infrastructure/docker/Dockerfile --target api --build-arg ATLAS_VERSION=$TAG -t $REGISTRY/atlas/api:$TAG .
+          docker build -f infrastructure/docker/Dockerfile --target worker --build-arg ATLAS_VERSION=$TAG -t $REGISTRY/atlas/worker:$TAG .
+          docker build -t $REGISTRY/atlas/workspace:$TAG packages/workspace/docker
+          docker build -t $REGISTRY/atlas/qa-browser:$TAG packages/workspace/browser
+          for image in api worker workspace qa-browser; do docker push $REGISTRY/atlas/$image:$TAG; done
+
+      - name: Pre-pull workspace images on the workspace host
+        run: |
+          aws ssm send-command --document-name AWS-RunShellScript \
+            --targets "Key=tag:aws:autoscaling:groupName,Values=$CLUSTER-worker" \
+            --parameters "commands=[\"aws ecr get-login-password --region $AWS_REGION | docker login --username AWS --password-stdin ${{ steps.ecr.outputs.registry }}\",\"docker pull ${{ steps.ecr.outputs.registry }}/atlas/workspace:$TAG\",\"docker pull ${{ steps.ecr.outputs.registry }}/atlas/qa-browser:$TAG\"]"
+
+      - name: Register task definitions with the new images
+        id: taskdefs
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          set -euo pipefail
+          # Infrastructure is applied by an operator from a reviewed Terraform plan; a deploy only
+          # swaps images in new task definition revisions.
+          for service in api worker; do
+            aws ecs describe-task-definition --task-definition $CLUSTER-$service --query taskDefinition \
+              | jq --arg image "$REGISTRY/atlas/$service:$TAG" \
+                  '.containerDefinitions[0].image = $image
+                   | .containerDefinitions[0].environment |= map(
+                       if .name == "WORKSPACE_IMAGE" then .value = ($image | sub("/atlas/(api|worker):"; "/atlas/workspace:"))
+                       elif .name == "QA_BROWSER_IMAGE" then .value = ($image | sub("/atlas/(api|worker):"; "/atlas/qa-browser:"))
+                       else . end)
+                   | del(.taskDefinitionArn, .revision, .status, .requiresAttributes, .compatibilities, .registeredAt, .registeredBy)' \
+              > $service.json
+            ARN=$(aws ecs register-task-definition --cli-input-json file://$service.json --query taskDefinition.taskDefinitionArn --output text)
+            echo "$service=$ARN" >> "$GITHUB_OUTPUT"
+          done
+
+      - name: Run database migrations
+        env:
+          SUBNETS: ${{ vars.APP_SUBNETS }}
+          SG: ${{ vars.API_SECURITY_GROUP }}
+        run: |
+          set -euo pipefail
+          TASK=$(aws ecs run-task --cluster $CLUSTER --launch-type FARGATE \
+            --task-definition ${{ steps.taskdefs.outputs.api }} \
+            --network-configuration "awsvpcConfiguration={subnets=[$SUBNETS],securityGroups=[$SG]}" \
+            --overrides '{"containerOverrides":[{"name":"api","command":["node","node_modules/@atlas/database/dist/migrate-cli.js"]}]}' \
+            --query 'tasks[0].taskArn' --output text)
+          aws ecs wait tasks-stopped --cluster $CLUSTER --tasks $TASK
+          CODE=$(aws ecs describe-tasks --cluster $CLUSTER --tasks $TASK --query 'tasks[0].containers[0].exitCode' --output text)
+          test "$CODE" = "0"
+
+      - name: Roll the services
+        run: |
+          set -euo pipefail
+          aws ecs update-service --cluster $CLUSTER --service api --task-definition ${{ steps.taskdefs.outputs.api }} >/dev/null
+          aws ecs update-service --cluster $CLUSTER --service worker --task-definition ${{ steps.taskdefs.outputs.worker }} >/dev/null
+          aws ecs wait services-stable --cluster $CLUSTER --services api worker
+
+      - name: Publish the office
+        run: |
+          set -euo pipefail
+          corepack enable
+          pnpm install --frozen-lockfile && pnpm turbo run build --filter=@atlas/office
+          aws s3 sync apps/office/dist "s3://${{ vars.OFFICE_BUCKET }}" --delete
+          aws cloudfront create-invalidation --distribution-id "${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}" --paths '/index.html' '/'

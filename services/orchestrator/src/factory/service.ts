@@ -16,6 +16,7 @@ import {
 } from "@atlas/contracts";
 import {
   PG_ERROR_CODES,
+  claimDelivery,
   finishDelivery,
   getDelivery,
   getDocument,
@@ -63,6 +64,7 @@ import {
 import { sql } from "drizzle-orm";
 
 import type { Logger } from "../agent-step.js";
+import type { ExecutionDispatcher } from "../execution.js";
 import { pendingDocument, type DocumentStore } from "../documents.js";
 import type { WorkspaceService } from "../workspaces/service.js";
 import type { TemplateSource } from "./source.js";
@@ -102,6 +104,8 @@ export interface WebsiteFactoryDeps {
   templates: TemplateSource;
   preview?: PreviewPublisher;
   logger: Logger;
+  /** Queue for remote execution (ADR-017); builds run in this process when absent. */
+  dispatcher?: ExecutionDispatcher;
 }
 
 const GIT_TIMEOUT_MS = 60_000;
@@ -567,10 +571,52 @@ export class WebsiteFactory {
       throw error;
     }
 
+    if (this.deps.dispatcher) {
+      try {
+        await this.deps.dispatcher.dispatch({
+          kind: "delivery_build",
+          id: row.id,
+          correlationId: ctx.correlationId,
+        });
+      } catch (error) {
+        this.deps.logger.error({ err: error, deliveryId: row.id }, "delivery could not be queued");
+        await finishDelivery(this.deps.db, row.id, {
+          status: "failed",
+          error: { code: "dispatch_failed", message: "The build could not be queued for a worker" },
+        });
+        throw new FactoryCommandError("conflict", "The delivery could not be queued; try again");
+      }
+      return toDeliveryDto(row);
+    }
+    void this.launch(row, ctx);
+    return toDeliveryDto(row);
+  }
+
+  /**
+   * Build a queued delivery in this process (a worker, ADR-017). Duplicate deliveries of the
+   * job, and deliveries already finished or taken by another worker, are no-ops.
+   */
+  async buildQueued(
+    deliveryId: string,
+    correlationId: string,
+    instanceId: string = INSTANCE_ID,
+  ): Promise<boolean> {
+    const row = await getDelivery(this.deps.db, deliveryId);
+    if (row?.status !== "building" || this.inFlight.has(deliveryId)) return false;
+    if (!(await claimDelivery(this.deps.db, deliveryId, row.instanceId, instanceId))) return false;
+    const done = this.launch(
+      { ...row, instanceId },
+      { actor: { type: row.createdByType, id: row.createdById }, correlationId },
+    );
+    await done;
+    return true;
+  }
+
+  private launch(row: DeliveryRow, ctx: FactoryContext): Promise<void> {
     const controller = new AbortController();
     const done = withSpan(
       "factory.delivery",
-      { attributes: { "atlas.project_id": projectId, "atlas.delivery_id": row.id } },
+      { attributes: { "atlas.project_id": row.projectId, "atlas.delivery_id": row.id } },
       () => this.build(row, ctx, controller.signal),
     )
       .catch((error: unknown) => {
@@ -578,7 +624,7 @@ export class WebsiteFactory {
       })
       .finally(() => this.inFlight.delete(row.id));
     this.inFlight.set(row.id, { controller, done });
-    return toDeliveryDto(row);
+    return done;
   }
 
   private async build(row: DeliveryRow, ctx: FactoryContext, signal: AbortSignal): Promise<void> {

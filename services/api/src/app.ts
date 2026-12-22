@@ -38,6 +38,7 @@ import { registerOfficeRoutes } from "./routes/office.js";
 import type { ReadinessCheck } from "./readiness.js";
 import { registerExecutionRoutes } from "./routes/execution.js";
 import { registerFactoryRoutes } from "./routes/factory.js";
+import { registerWorkerRoutes, type WorkerRouteOptions } from "./routes/workers.js";
 import { registerHealthRoutes } from "./routes/health.js";
 import { registerProjectRoutes } from "./routes/projects.js";
 import { registerQaRoutes } from "./routes/qa.js";
@@ -83,6 +84,8 @@ export interface AppDependencies {
     developer: DeveloperExecutionService;
     qa?: QaService;
   };
+  /** Execution workers and the job queue (Phase 12, ADR-017). */
+  workers?: Omit<WorkerRouteOptions, "resolveActor">;
   /** Website factory: templates, scaffolds, deliveries (Phase 10, ADR-015). */
   factory?: WebsiteFactory;
   /** Monitoring, budgets, traces, and evaluations (Phase 9, ADR-014). */
@@ -268,6 +271,10 @@ export async function buildApp(
         resolveActor,
       });
     }
+  }
+
+  if (deps.workers) {
+    registerWorkerRoutes(app, { ...deps.workers, resolveActor });
   }
 
   if (deps.factory) {

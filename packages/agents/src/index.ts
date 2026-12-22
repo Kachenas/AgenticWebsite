@@ -53,3 +53,10 @@ export {
   type QaPlannerOptions,
   type QaPlannerResult,
 } from "./qa/run.js";
+export {
+  createCodingRuntime,
+  createModelProvider,
+  createQaModelProvider,
+  criteriaFromQaPrompt,
+  fakeDemoReply,
+} from "./providers.js";

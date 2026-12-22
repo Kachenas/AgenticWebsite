@@ -106,3 +106,15 @@ describe("task branches", () => {
     expect(() => worktreePathFor("atlas/../../etc")).toThrow();
   });
 });
+
+describe("isRegistryImage", () => {
+  it("recognises registry references and leaves local tags to be built", async () => {
+    const { isRegistryImage } = await import("./docker-provider.js");
+    expect(
+      isRegistryImage("123456789012.dkr.ecr.us-east-1.amazonaws.com/atlas-workspace:abc"),
+    ).toBe(true);
+    expect(isRegistryImage("localhost:5000/atlas-workspace:1")).toBe(true);
+    expect(isRegistryImage("atlas-workspace:09274ec2b824")).toBe(false);
+    expect(isRegistryImage("library/node:24")).toBe(false);
+  });
+});

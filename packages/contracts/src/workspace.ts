@@ -152,3 +152,53 @@ export const taskExecutionSchema = z.strictObject({
   status: z.string(),
 });
 export type TaskExecution = z.infer<typeof taskExecutionSchema>;
+
+// ------------------------------------------------------------------ workers and jobs (ADR-017)
+
+/** Work a worker can execute. Each kind has its own queue; a worker consumes only its kinds. */
+export const EXECUTION_JOB_KINDS = ["developer_run", "qa_run", "delivery_build"] as const;
+export const executionJobKindSchema = z.enum(EXECUTION_JOB_KINDS);
+export type ExecutionJobKind = z.infer<typeof executionJobKindSchema>;
+
+/**
+ * A queued job carries references only. It grants nothing: the worker re-reads the run or
+ * delivery and executes it only if its persisted state allows (queued, not cancelled).
+ */
+export const executionJobSchema = z.strictObject({
+  kind: executionJobKindSchema,
+  /** Agent run id (developer_run, qa_run) or delivery id (delivery_build). */
+  id: z.uuid(),
+  correlationId: z.string().max(200),
+});
+export type ExecutionJob = z.infer<typeof executionJobSchema>;
+
+/**
+ * - `active`: consuming jobs.
+ * - `draining`: finishing current jobs, taking no new ones (shutdown).
+ * - `disabled`: refused by the owner; takes no jobs until re-enabled.
+ * - `stopped`: exited cleanly.
+ */
+export const WORKER_STATUSES = ["active", "draining", "disabled", "stopped"] as const;
+export const workerStatusSchema = z.enum(WORKER_STATUSES);
+export type WorkerStatus = z.infer<typeof workerStatusSchema>;
+
+export const workerSchema = z.strictObject({
+  id: z.string(),
+  name: z.string(),
+  host: z.string(),
+  version: z.string(),
+  capabilities: z.array(executionJobKindSchema),
+  status: workerStatusSchema,
+  /** Derived from `lastSeenAt` and the heartbeat interval. */
+  freshness: z.enum(["fresh", "stale"]),
+  activeJobs: z.number().int().nonnegative(),
+  registeredAt: z.iso.datetime(),
+  lastSeenAt: z.iso.datetime(),
+});
+export type Worker = z.infer<typeof workerSchema>;
+
+/** `PUT /workers/:workerId/status` (owner only, audited). */
+export const setWorkerStatusInputSchema = z.strictObject({
+  status: z.enum(["active", "disabled"]),
+});
+export const workerIdParamsSchema = z.strictObject({ workerId: z.string().min(1).max(100) });

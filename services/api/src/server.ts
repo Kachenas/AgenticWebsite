@@ -2,7 +2,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { tracedCodingRuntime, tracedProvider } from "@atlas/agent-runtime";
+import { tracedProvider } from "@atlas/agent-runtime";
 import { createAgentRegistry } from "@atlas/agents";
 import {
   createDatabase,
@@ -23,35 +23,23 @@ import {
 } from "@atlas/observability";
 import {
   DEVELOPER_KEY,
-  DeveloperExecutionService,
-  DocumentStore,
   QA_KEY,
-  QaService,
   RunMonitor,
-  TaskService,
-  WebsiteFactory,
   WorkflowEngine,
-  WorkspaceService,
+  applySecretFiles,
+  applyServicePasswords,
+  buildExecutionStack,
   createCheckpointer,
+  createExecutionRuntime,
   registerAgents,
 } from "@atlas/orchestrator";
-import { LocalFileStorage } from "@atlas/storage";
-import {
-  DEFAULT_TEMPLATES_DIR,
-  LOCAL_WORKSPACE_ENVIRONMENT,
-  TemplateCatalog,
-} from "@atlas/templates";
-import { DockerBrowserRunner, LocalDockerWorkspaceProvider } from "@atlas/workspace";
+import { QueueDispatcher, connectionFromUrl } from "@atlas/queue";
 import { Redis } from "ioredis";
 
 import { buildApp, createLoggerOptions } from "./app.js";
 import { LocalPreviewServer } from "./factory/preview-server.js";
 import { EnvValidationError, loadEnv, type ApiEnv } from "./env.js";
-import {
-  createCodingRuntime,
-  createModelProvider,
-  createQaModelProvider,
-} from "./planning/providers.js";
+import { createModelProvider } from "./planning/providers.js";
 import { WorkflowQueries } from "./workflows/queries.js";
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
@@ -60,8 +48,15 @@ const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 
 function readEnv(): ApiEnv {
   try {
+    // Secrets may be mounted as files (NAME_FILE), as Docker and ECS provide them (ADR-017).
+    applySecretFiles(process.env);
+    applyServicePasswords(process.env);
     return loadEnv();
   } catch (error) {
+    if (error instanceof Error && error.message.endsWith("_FILE could not be read")) {
+      process.stderr.write(`${error.message}\n`);
+      process.exit(1);
+    }
     if (error instanceof EnvValidationError) {
       process.stderr.write(`${error.message}\nSee .env.example.\n`);
       process.exit(1);
@@ -107,41 +102,78 @@ redis.on("error", (error) => {
   app.log.warn({ err: error }, "redis connection error");
 });
 
+// One logger adapter for every service built here.
+const logger = {
+  info: (obj: object, msg: string) => {
+    app.log.info(obj, msg);
+  },
+  warn: (obj: object, msg: string) => {
+    app.log.warn(obj, msg);
+  },
+  error: (obj: object, msg: string) => {
+    app.log.error(obj, msg);
+  },
+};
+
+// Storage, workspaces, templates, and agent runtimes from the shared settings (ADR-017).
+const runtime = await createExecutionRuntime(env, REPO_ROOT);
+const queueMode = env.EXECUTION_MODE === "queue";
+
 // Register every agent definition and its deployed version (AGENTS.md §11). The registry is
 // validated against the shared agent contract at construction and fails fast if invalid.
-const codingRuntime = tracedCodingRuntime(createCodingRuntime(env.CODING_RUNTIME));
 const registry = createAgentRegistry({
   provider: env.AI_PROVIDER,
   model: env.PM_MODEL,
   overrides: {
-    [DEVELOPER_KEY]: { provider: codingRuntime.name, model: env.DEVELOPER_MODEL },
+    [DEVELOPER_KEY]: { provider: runtime.codingRuntime.name, model: env.DEVELOPER_MODEL },
     [QA_KEY]: { provider: env.AI_PROVIDER, model: env.QA_MODEL },
   },
 });
 const agentIds = await registerAgents(database.db, registry);
 const projectManagerAgentId = agentIds.get("project-manager");
 if (!projectManagerAgentId) throw new Error("project-manager agent is not registered");
-const developerAgentId = agentIds.get(DEVELOPER_KEY);
-if (!developerAgentId) throw new Error("full-stack-developer agent is not registered");
-const qaAgentId = agentIds.get(QA_KEY);
-if (!qaAgentId) throw new Error("qa-engineer agent is not registered");
+// In queue mode, queued developer and QA runs wait for workers and belong to no process.
+const queuedAgentIds = new Set(
+  queueMode ? [DEVELOPER_KEY, QA_KEY].flatMap((key) => agentIds.get(key) ?? []) : [],
+);
 
 // Agent runs cannot survive a restart: mark any left active as interrupted, unless another live
 // instance owns them (ADR-014). Their workflows are resumed from the last checkpoint by
 // `engine.recover()` below, which retries the step (ADR-007).
-const interrupted = await failInterruptedRuns(database.db, await liveInstanceIds(database.db));
+const interrupted = await failInterruptedRuns(database.db, await liveInstanceIds(database.db), {
+  keepQueuedAgentIds: queuedAgentIds,
+});
+
+// Queue mode (ADR-017): agent work and delivery builds are handed to workers.
+const dispatcher = queueMode ? new QueueDispatcher(connectionFromUrl(env.REDIS_URL)) : null;
+
+const previews =
+  env.LOCAL_PREVIEW_PORT === undefined
+    ? null
+    : new LocalPreviewServer({
+        rootDir: path.resolve(REPO_ROOT, env.STORAGE_ROOT, "previews"),
+        port: env.LOCAL_PREVIEW_PORT,
+      });
+const { documents, tasks, workspaces, factory, developer, qa } = buildExecutionStack({
+  db: database.db,
+  storage: runtime.storage,
+  registry,
+  agentIds,
+  workspaceProvider: runtime.workspaceProvider,
+  workspace: runtime.workspace,
+  browser: runtime.browser,
+  codingRuntime: runtime.codingRuntime,
+  qaProvider: runtime.qaProvider,
+  templates: runtime.templates,
+  developer: runtime.developer,
+  qa: runtime.qa,
+  logger,
+  ...(previews ? { preview: previews } : {}),
+  ...(dispatcher ? { dispatcher } : {}),
+});
+const templateSource = runtime.templates;
 
 const checkpointer = await createCheckpointer(env.DATABASE_URL);
-const storage = new LocalFileStorage({ rootDir: path.resolve(REPO_ROOT, env.STORAGE_ROOT) });
-const documents = new DocumentStore(database.db, storage);
-const tasks = new TaskService(database.db, documents, registry);
-// Website templates (ADR-015). A broken catalog fails startup rather than planning without one.
-const templateSource = {
-  catalog: await TemplateCatalog.load(
-    env.TEMPLATES_DIR ? path.resolve(REPO_ROOT, env.TEMPLATES_DIR) : DEFAULT_TEMPLATES_DIR,
-  ),
-  environment: LOCAL_WORKSPACE_ENVIRONMENT,
-};
 const engine = new WorkflowEngine({
   db: database.db,
   documents,
@@ -157,161 +189,26 @@ const engine = new WorkflowEngine({
     runTimeoutMs: env.DEFAULT_TASK_TIMEOUT_SECONDS * 1000,
     projectBudgetUsd: env.DEFAULT_PROJECT_BUDGET_USD,
   },
-  logger: {
-    info: (obj, msg) => {
-      app.log.info(obj, msg);
-    },
-    warn: (obj, msg) => {
-      app.log.warn(obj, msg);
-    },
-    error: (obj, msg) => {
-      app.log.error(obj, msg);
-    },
-  },
+  logger,
 });
 
-// Workspace broker (Phase 5, ADR-009). Docker is only needed when a workspace is used; the API
-// starts without it and reports provisioning failures per request.
-const workspaceProvider = new LocalDockerWorkspaceProvider({
-  workspaceRoot: path.resolve(REPO_ROOT, env.WORKSPACE_ROOT),
-  ...(env.WORKSPACE_IMAGE ? { image: env.WORKSPACE_IMAGE } : {}),
-});
-const workspaces = new WorkspaceService(
-  database.db,
-  workspaceProvider,
-  {
-    image: workspaceProvider.image,
-    limits: {
-      cpus: env.WORKSPACE_CPUS,
-      memoryMb: env.WORKSPACE_MEMORY_MB,
-      pidsLimit: env.WORKSPACE_PIDS_LIMIT,
-      tmpfsMb: env.WORKSPACE_TMPFS_MB,
-      diskLimitMb: env.WORKSPACE_DISK_LIMIT_MB,
-      maxCommandSeconds: env.WORKSPACE_COMMAND_TIMEOUT_SECONDS,
-      maxOutputBytes: env.WORKSPACE_MAX_OUTPUT_BYTES,
-    },
-  },
-  {
-    info: (obj, msg) => {
-      app.log.info(obj, msg);
-    },
-    warn: (obj, msg) => {
-      app.log.warn(obj, msg);
-    },
-    error: (obj, msg) => {
-      app.log.error(obj, msg);
-    },
-  },
-);
-const previews =
-  env.LOCAL_PREVIEW_PORT === undefined
-    ? null
-    : new LocalPreviewServer({
-        rootDir: path.resolve(REPO_ROOT, env.STORAGE_ROOT, "previews"),
-        port: env.LOCAL_PREVIEW_PORT,
-      });
-const factory = new WebsiteFactory({
-  db: database.db,
-  documents,
-  storage,
-  workspaces,
-  templates: templateSource,
-  ...(previews ? { preview: previews } : {}),
-  logger: {
-    info: (obj, msg) => {
-      app.log.info(obj, msg);
-    },
-    warn: (obj, msg) => {
-      app.log.warn(obj, msg);
-    },
-    error: (obj, msg) => {
-      app.log.error(obj, msg);
-    },
-  },
-});
-const developer = new DeveloperExecutionService({
-  db: database.db,
-  documents,
-  tasks,
-  registry,
-  workspaces,
-  runtime: codingRuntime,
-  agentId: developerAgentId,
-  factory,
-  config: {
-    model: env.DEVELOPER_MODEL,
-    effort: env.DEVELOPER_EFFORT,
-    runTimeoutMs: env.DEFAULT_TASK_TIMEOUT_SECONDS * 1000,
-    projectBudgetUsd: env.DEFAULT_PROJECT_BUDGET_USD,
-  },
-  logger: {
-    info: (obj, msg) => {
-      app.log.info(obj, msg);
-    },
-    warn: (obj, msg) => {
-      app.log.warn(obj, msg);
-    },
-    error: (obj, msg) => {
-      app.log.error(obj, msg);
-    },
-  },
-});
-
-// Independent QA and the defect feedback loop (Phase 6, ADR-010).
-const qa = new QaService({
-  db: database.db,
-  documents,
-  storage,
-  tasks,
-  registry,
-  workspaces,
-  developer,
-  browser: new DockerBrowserRunner(env.QA_BROWSER_IMAGE ? { image: env.QA_BROWSER_IMAGE } : {}),
-  provider: tracedProvider(createQaModelProvider(env.AI_PROVIDER)),
-  agentId: qaAgentId,
-  factory,
-  config: {
-    model: env.QA_MODEL,
-    effort: env.QA_EFFORT,
-    maxOutputTokens: env.QA_MAX_OUTPUT_TOKENS,
-    projectBudgetUsd: env.DEFAULT_PROJECT_BUDGET_USD,
-    runTimeoutMs: env.QA_RUN_TIMEOUT_SECONDS * 1000,
-    stepTimeoutMs: env.QA_STEP_TIMEOUT_MS,
-    caseTimeoutMs: env.QA_CASE_TIMEOUT_MS,
-    maxQaRuns: env.QA_MAX_RUNS_PER_LOOP,
-    maxFixAttempts: env.QA_MAX_FIX_ATTEMPTS,
-    scratchRoot: path.resolve(REPO_ROOT, env.STORAGE_ROOT, "tmp", "qa"),
-  },
-  logger: {
-    info: (obj, msg) => {
-      app.log.info(obj, msg);
-    },
-    warn: (obj, msg) => {
-      app.log.warn(obj, msg);
-    },
-    error: (obj, msg) => {
-      app.log.error(obj, msg);
-    },
-  },
-});
-
-// Stuck-run detection (ADR-014): orphaned runs are failed, stalled runs are reported.
+// Stuck-run detection (ADR-014): orphaned runs are failed, stalled runs are reported. After each
+// check, work left behind by stopped processes (workers in queue mode) is settled.
 const runMonitor = new RunMonitor({
   db: database.db,
   intervalMs: env.RUN_MONITOR_INTERVAL_MS,
   stallAfterMs: env.STALLED_RUN_MINUTES * 60_000,
   spanRetentionMs: env.SPAN_RETENTION_DAYS * 86_400_000,
-  logger: {
-    info: (obj, msg) => {
-      app.log.info(obj, msg);
-    },
-    warn: (obj, msg) => {
-      app.log.warn(obj, msg);
-    },
-    error: (obj, msg) => {
-      app.log.error(obj, msg);
-    },
-  },
+  logger,
+  ...(queueMode
+    ? {
+        keepQueuedAgentKeys: new Set([DEVELOPER_KEY, QA_KEY]),
+        afterCheck: async (live: ReadonlySet<string>) => {
+          await developer.recover();
+          await factory.recover(live);
+        },
+      }
+    : {}),
 });
 
 const app = await buildApp(
@@ -320,6 +217,10 @@ const app = await buildApp(
     workflows: { engine, queries: new WorkflowQueries(database.db, documents) },
     tasks: { service: tasks, registry, agentIds },
     execution: { workspaces, developer, qa },
+    workers: {
+      db: database.db,
+      ...(dispatcher ? { queueCounts: () => dispatcher.counts() } : {}),
+    },
     factory,
     monitoring: {
       db: database.db,
@@ -421,9 +322,19 @@ app.log.info(
   "project manager configured",
 );
 app.log.info(
-  { runtime: codingRuntime.name, model: env.DEVELOPER_MODEL, image: workspaceProvider.image },
+  {
+    runtime: runtime.codingRuntime.name,
+    model: env.DEVELOPER_MODEL,
+    image: runtime.workspace.image,
+    workspaces: env.WORKSPACE_PROVIDER,
+    storage: env.STORAGE_DRIVER,
+    executionMode: env.EXECUTION_MODE,
+  },
   "developer configured",
 );
+if (queueMode) {
+  app.log.info("EXECUTION_MODE=queue: developer, QA, and delivery work runs on workers");
+}
 if (env.CODING_RUNTIME === "fake") {
   app.log.warn("CODING_RUNTIME=fake: developer runs use a scripted sample; no model is called");
 }
@@ -449,6 +360,7 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
   forceExit.unref();
 
   try {
+    stopLoopWatch?.();
     await runMonitor.stop();
     await app.close();
     await factory.shutdown();
@@ -463,6 +375,7 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
     // Record a clean stop (not a failure) and flush spans before the pool closes.
     await heartbeats.stop();
     await telemetry.shutdown().catch(() => undefined);
+    await dispatcher?.close().catch(() => undefined);
     await Promise.allSettled([database.close(), redis.quit()]);
   } finally {
     clearTimeout(forceExit);
@@ -486,6 +399,8 @@ try {
 
 heartbeats.start();
 runMonitor.start();
+// Queue mode: QA runs finish on workers, so the API advances active loops from persisted state.
+const stopLoopWatch = queueMode ? qa.watchLoops(env.QA_LOOP_WATCH_INTERVAL_MS) : null;
 if (previews) {
   try {
     await previews.start();

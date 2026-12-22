@@ -34,5 +34,7 @@ export const COMPONENTS = {
   qa: "qa-executor",
   monitor: "run-monitor",
   factory: "website-factory",
+  worker: "execution-worker",
+  workspaceHost: "workspace-host",
 } as const;
 export type ComponentName = (typeof COMPONENTS)[keyof typeof COMPONENTS];

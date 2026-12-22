@@ -25,6 +25,7 @@ describe("secret rules", () => {
       "password: z.string().min(12)",
       "APP_KEY=base64:" + "A".repeat(43) + "=",
       "skip-anticipation is a word",
+      "DATABASE_URL: postgresql://atlas:${POSTGRES_PASSWORD:-change-me}@postgres:5432/atlas",
     ]) {
       expect(secretRulesIn(text), text).toEqual([]);
     }

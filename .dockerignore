@@ -1,0 +1,13 @@
+# Never send secrets, runtime data, or local build output into an image build context.
+.env
+.env.*
+!.env.example
+**/node_modules
+**/dist
+**/.turbo
+**/coverage
+storage
+backups
+.git
+infrastructure/terraform/.terraform
+**/*.tfstate*

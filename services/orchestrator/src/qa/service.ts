@@ -42,7 +42,9 @@ import {
   agentIdsByKey,
   createAgentRun,
   getActiveQaLoop,
+  claimQueuedRun,
   getAgentRun,
+  requestRunCancel,
   getArtifact,
   getDefect,
   getLiveWorkspace,
@@ -101,6 +103,7 @@ import type { DeveloperExecutionService } from "../developer/service.js";
 import { observeRun } from "../observe.js";
 import { pendingDocument, type DocumentStore } from "../documents.js";
 import type { TaskService } from "../tasks/service.js";
+import type { ExecutionDispatcher } from "../execution.js";
 import type { WebsiteFactory } from "../factory/service.js";
 import type { WorkspaceService } from "../workspaces/service.js";
 
@@ -156,6 +159,13 @@ export interface QaServiceDeps {
   logger: Logger;
   /** Website factory (ADR-015): the template's preview is the default for scaffolded projects. */
   factory?: Pick<WebsiteFactory, "previewSpecFor">;
+  /** Queue for remote execution (ADR-017); runs execute in this process when absent. */
+  dispatcher?: ExecutionDispatcher;
+  /**
+   * Whether this process advances QA loops (default true). Workers set false: in queue mode only
+   * the API decides loop steps, from persisted state (`watchLoops`).
+   */
+  advanceLoops?: boolean;
 }
 
 interface InFlight {
@@ -492,6 +502,10 @@ export class QaService {
     const run = await getAgentRun(this.deps.db, runId);
     if (!run) throw new QaCommandError("not_found", "Agent run not found");
     if ((TERMINAL_AGENT_STATUSES as readonly string[]).includes(run.status)) return;
+    if (this.deps.dispatcher && run.status !== "queued" && run.instanceId !== INSTANCE_ID) {
+      await requestRunCancel(this.deps.db, runId);
+      return;
+    }
     await transitionAgentRun(this.deps.db, runId, [run.status], "cancelled", {
       endedAt: new Date(),
       error: {
@@ -610,6 +624,7 @@ export class QaService {
   // ---------------------------------------------------------------- loop
 
   private schedule(loopId: string): void {
+    if (this.deps.advanceLoops === false) return;
     const previous = this.loopChains.get(loopId) ?? Promise.resolve();
     const next = previous
       .then(() => this.advance(loopId))
@@ -855,19 +870,116 @@ export class QaService {
       if (loop) await updateQaLoop(db, loop.id, ["active"], { qaRuns: loop.qaRuns + 1 });
     }
 
+    if (this.deps.dispatcher) {
+      try {
+        await this.deps.dispatcher.dispatch({ kind: "qa_run", id: run.id, correlationId });
+      } catch (error) {
+        this.deps.logger.error({ err: error, runId: run.id }, "QA run could not be queued");
+        await transitionAgentRun(db, run.id, ["queued"], "failed", {
+          endedAt: new Date(),
+          error: {
+            failureClass: "provider_error",
+            code: "dispatch_failed",
+            message: "The run could not be queued for a worker",
+            retryable: true,
+          },
+        });
+        throw new QaCommandError("conflict", "The QA run could not be queued; try again");
+      }
+    } else {
+      this.launchLocal(run, task, input, correlationId);
+    }
+    return { agentRunId: run.id, taskId: task.id, qaLoopId: options.loopId, status: "queued" };
+  }
+
+  private launchLocal(
+    run: AgentRunRow,
+    task: TaskRecord,
+    input: QaRunInput,
+    correlationId: string,
+  ): InFlight {
     const entry: InFlight = {
       controller: new AbortController(),
       reason: null,
       promise: Promise.resolve(),
     };
-    entry.promise = observeRun(db, run, QA_KEY, COMPONENTS.qa, () =>
+    entry.promise = observeRun(this.deps.db, run, QA_KEY, COMPONENTS.qa, () =>
       this.execute(run, task, input, correlationId, entry),
     ).finally(() => {
       this.inFlight.delete(run.id);
-      if (options.loopId) this.schedule(options.loopId);
+      if (input.qaLoopId) this.schedule(input.qaLoopId);
     });
     this.inFlight.set(run.id, entry);
-    return { agentRunId: run.id, taskId: task.id, qaLoopId: options.loopId, status: "queued" };
+    return entry;
+  }
+
+  /**
+   * Execute a queued QA run in this process (a worker, ADR-017). Duplicate deliveries and runs
+   * that are no longer queued are no-ops.
+   */
+  async executeQueued(runId: string, instanceId: string = INSTANCE_ID): Promise<boolean> {
+    const { db } = this.deps;
+    const run = await getAgentRun(db, runId);
+    if (run?.agentKey !== QA_KEY || run.status !== "queued") return false;
+    if (run.cancelRequestedAt) {
+      await transitionAgentRun(db, runId, ["queued"], "cancelled", {
+        endedAt: new Date(),
+        error: {
+          failureClass: "cancelled",
+          code: "cancelled",
+          message: "Cancelled by a user before it started",
+          retryable: true,
+        },
+      });
+      return false;
+    }
+    if (!(await claimQueuedRun(db, runId, instanceId))) return false;
+    const task = run.taskId ? await getTask(db, run.taskId) : null;
+    const input = qaRunInputSchema.safeParse(run.input);
+    if (!task || !input.success) {
+      await transitionAgentRun(db, runId, ["queued"], "failed", {
+        endedAt: new Date(),
+        error: {
+          failureClass: "validation_error",
+          code: "invalid_job",
+          message: "The queued run no longer matches a valid task",
+          retryable: false,
+        },
+      });
+      return false;
+    }
+    const entry = this.launchLocal(
+      { ...run, instanceId },
+      task,
+      input.data,
+      run.correlationId ?? `run:${runId}`,
+    );
+    await entry.promise;
+    return true;
+  }
+
+  inFlightRunIds(): string[] {
+    return [...this.inFlight.keys()];
+  }
+
+  /**
+   * Queue mode (ADR-017): runs finish in workers, so the API advances active loops from persisted
+   * state on an interval. `advance` is idempotent and waits while a run is active.
+   */
+  watchLoops(intervalMs: number): () => void {
+    const timer = setInterval(() => {
+      void listQaLoops(this.deps.db, { statuses: ["active"] })
+        .then((loops) => {
+          for (const loop of loops) this.schedule(loop.id);
+        })
+        .catch((error: unknown) => {
+          this.deps.logger.warn({ err: error }, "QA loop watch failed");
+        });
+    }, intervalMs);
+    timer.unref();
+    return () => {
+      clearInterval(timer);
+    };
   }
 
   private async latestQaRun(taskId: string): Promise<{ id: string; input: QaRunInput } | null> {

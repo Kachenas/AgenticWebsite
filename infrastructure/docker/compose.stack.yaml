@@ -1,0 +1,90 @@
+# Atlas as containers (ADR-017): office, API in queue mode, and one worker, with local PostgreSQL
+# and Redis. Local development keeps using `pnpm dev:*`; this proves the split and the images.
+#
+#   ATLAS_ACCESS_TOKEN=... WORKSPACE_HOST_DIR=/absolute/host/path \
+#     docker compose -f infrastructure/docker/compose.stack.yaml up --build
+#
+# The worker controls workspace containers through the host's Docker socket, which is equivalent
+# to root on the host: run it only on a machine dedicated to Atlas workspaces. Workspace files are
+# bind-mounted by the host daemon, so WORKSPACE_HOST_DIR must be the same absolute path on the
+# host and inside the worker.
+name: atlas-stack
+
+x-execution-env: &execution-env
+  DATABASE_URL: postgresql://atlas:${POSTGRES_PASSWORD:-change-me}@postgres:5432/atlas
+  REDIS_URL: redis://redis:6379
+  EXECUTION_MODE: queue
+  AI_PROVIDER: ${AI_PROVIDER:-fake}
+  CODING_RUNTIME: ${CODING_RUNTIME:-fake}
+  STORAGE_ROOT: /data/storage
+  WORKSPACE_ROOT: ${WORKSPACE_HOST_DIR:?set WORKSPACE_HOST_DIR to an absolute host path}
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: atlas
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      POSTGRES_DB: atlas
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U atlas -d atlas"]
+      interval: 5s
+      retries: 20
+
+  redis:
+    image: redis:7.4-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 20
+
+  migrate:
+    build: { context: ../.., dockerfile: infrastructure/docker/Dockerfile, target: api }
+    command: ["node", "node_modules/@atlas/database/dist/migrate-cli.js"]
+    environment:
+      { DATABASE_URL: "postgresql://atlas:${POSTGRES_PASSWORD:-change-me}@postgres:5432/atlas" }
+    depends_on: { postgres: { condition: service_healthy } }
+    restart: "no"
+
+  api:
+    build: { context: ../.., dockerfile: infrastructure/docker/Dockerfile, target: api }
+    environment:
+      <<: *execution-env
+      ATLAS_ACCESS_TOKEN: ${ATLAS_ACCESS_TOKEN:?set ATLAS_ACCESS_TOKEN (32+ characters)}
+      OFFICE_ORIGIN: http://localhost:8080
+      # The API cannot run containers: it reaches the worker's workspaces over the signed protocol.
+      WORKSPACE_PROVIDER: remote
+      WORKSPACE_HOST_URL: http://worker:7443
+      WORKSPACE_HOST_SECRET: ${WORKSPACE_HOST_SECRET:?set WORKSPACE_HOST_SECRET (32+ characters)}
+    volumes: [storage:/data/storage]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  worker:
+    build: { context: ../.., dockerfile: infrastructure/docker/Dockerfile, target: worker }
+    environment:
+      <<: *execution-env
+      WORKER_NAME: local-worker
+      WORKSPACE_HOST_PORT: "7443"
+      WORKSPACE_HOST_BIND: 0.0.0.0
+      WORKSPACE_HOST_SECRET: ${WORKSPACE_HOST_SECRET:?set WORKSPACE_HOST_SECRET (32+ characters)}
+    # Shared document storage with the API (use S3 for workers on other machines).
+    volumes:
+      - storage:/data/storage
+      - ${WORKSPACE_HOST_DIR}:${WORKSPACE_HOST_DIR}
+      - /var/run/docker.sock:/var/run/docker.sock
+    group_add: ["${DOCKER_GID:-0}"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  office:
+    build: { context: ../.., dockerfile: infrastructure/docker/office.Dockerfile, target: office }
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on: [api]
+
+volumes:
+  pgdata:
+  storage:

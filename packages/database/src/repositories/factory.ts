@@ -1,5 +1,5 @@
 import type { ScaffoldRecord } from "@atlas/contracts";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 
 import type { DbExecutor } from "../client.js";
 import { deliveries, projects, workspaces } from "../schema/index.js";
@@ -120,4 +120,30 @@ export async function listBuildingDeliveries(executor: DbExecutor): Promise<Deli
     .select()
     .from(deliveries)
     .where(inArray(deliveries.status, ["building"]));
+}
+
+/**
+ * Take over a building delivery for this process (a worker, ADR-017): compare-and-swap on the
+ * current owner, so only one process builds it however often the job is delivered.
+ */
+export async function claimDelivery(
+  executor: DbExecutor,
+  id: string,
+  currentOwner: string | null,
+  instanceId: string,
+): Promise<boolean> {
+  const rows = await executor
+    .update(deliveries)
+    .set({ instanceId })
+    .where(
+      and(
+        eq(deliveries.id, id),
+        eq(deliveries.status, "building"),
+        currentOwner === null
+          ? isNull(deliveries.instanceId)
+          : eq(deliveries.instanceId, currentOwner),
+      ),
+    )
+    .returning({ id: deliveries.id });
+  return rows.length > 0;
 }

@@ -41,3 +41,12 @@ logs/
 
 # Claude Code local settings
 .claude/settings.local.json
+
+# Terraform working files and state (state lives in the encrypted S3 backend).
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+*.backend.hcl
+!*.backend.hcl.example

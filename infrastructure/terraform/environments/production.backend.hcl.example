@@ -1,0 +1,6 @@
+# Separate state per environment; the bucket is encrypted and versioned (create it once).
+bucket       = "REPLACE-terraform-state"
+key          = "atlas/production/terraform.tfstate"
+region       = "us-east-1"
+encrypt      = true
+use_lockfile = true

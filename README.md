@@ -4,7 +4,7 @@ A local-first, agentic website-development system: **Atlas Engine** (projects, w
 tools, isolated workspaces, events, approvals) and **Atlas Office** (management dashboard and a
 3D office that visualizes real agent state).
 
-> **Current phase:** 12 — Optional AWS readiness (next).
+> **Current phase:** 12 — Optional AWS readiness (implemented; ADR-017 proposed; not deployed).
 > Phases 0–11 are complete: planning with the Project Manager, tasks and specialist agents,
 > isolated developer workspaces, independent QA with a bounded fix loop, the realtime office
 > dashboard, the 3D office, observability with budgets and agent evaluations, and website
@@ -165,6 +165,27 @@ Failure handling and permission enforcement are tested against adversarial cases
   `{ "confirm": "<workspace id>" }` deletes its files (owner only, audited). Containers left
   behind by destroyed workspaces are removed at startup.
 
+### Workers, remote workspaces, and AWS readiness (Phase 12)
+
+By default everything runs in the API process. With `EXECUTION_MODE=queue`, the API queues
+developer, QA, and delivery work and workers execute it:
+
+```sh
+EXECUTION_MODE=queue pnpm dev:api        # in one terminal
+pnpm --filter @atlas/worker dev          # in another (or on another machine with Docker)
+```
+
+Workers register themselves (`GET /workers`); the owner can disable one
+(`PUT /workers/:id/status`), and it stops taking jobs. A worker can also serve its workspaces to
+an API that cannot run Docker (`WORKSPACE_HOST_PORT`, with `WORKSPACE_PROVIDER=remote` on the
+API; requests are signed with `WORKSPACE_HOST_SECRET`). Artifacts can live in S3
+(`STORAGE_DRIVER=s3`).
+
+Container images, a full local container stack, and Terraform for AWS are in
+[infrastructure/](./infrastructure/README.md). Nothing is deployed automatically: an operator
+reviews and applies the Terraform plan, and releases run from the manual **deploy** workflow.
+See ADR-017.
+
 ## Commands
 
 | Command                         | What it does                                                         |
@@ -197,6 +218,7 @@ apps/
   office/      # @atlas/office — Vue 3 dashboard and Three.js 3D office (projects, tasks, approvals, agents)
 services/
   api/           # @atlas/api — Fastify HTTP API and in-process planning runs
+  worker/        # @atlas/worker — executes queued developer, QA, and delivery jobs (ADR-017)
   agent-runtime/ # @atlas/agent-runtime — model and coding-runtime adapters (Anthropic, Agent SDK, fake)
   orchestrator/  # @atlas/orchestrator — LangGraph planning, tasks, workspaces, developer runs
 packages/
@@ -206,10 +228,12 @@ packages/
   database/    # @atlas/database — Drizzle schema, migrations (drizzle/), repositories
   evaluations/ # @atlas/evaluations — agent evaluation datasets, graders, runner (`pnpm eval`)
   observability/ # @atlas/observability — logs, tracing, metrics, heartbeats (ADR-014)
+  queue/       # @atlas/queue — BullMQ execution queues (ADR-017)
   storage/     # @atlas/storage — document storage adapter (local filesystem)
   templates/   # @atlas/templates — template catalog, scaffolds, template locks, packaging (ADR-015)
   tools/       # @atlas/tools — validated agent tools, server-side authorization, audit
   workspace/   # @atlas/workspace — workspace provider, Docker broker, command policy (ADR-009)
+infrastructure/ # Container images, local container stack, Terraform for AWS (ADR-017)
 templates/     # Website templates (vue-marketing, vue-node, vue-laravel) and shared layers (_layers/)
 docs/
   adr/         # Architecture Decision Records
@@ -280,6 +304,8 @@ New packages are added only when they have a real consumer (ARCHITECTURE.md §3)
 | POST   | `/projects/:projectId/deliveries`              | Build a delivery package `{ taskId? }` (main when omitted) → 202                 |
 | GET    | `/projects/:projectId/deliveries`              | Delivery history                                                                 |
 | GET    | `/deliveries/:deliveryId`                      | Status, report, package artifact, preview URL                                    |
+| GET    | `/workers`                                     | Registered workers (status, freshness, capabilities) and queued jobs per kind    |
+| PUT    | `/workers/:workerId/status`                    | `{ status: active \| disabled }` (owner, audited)                                |
 | WS     | `/socket.io`                                   | Realtime notifications (`atlas:event`, `atlas:resync`); same authentication      |
 
 **Flow:** a workflow is `running` while an agent works and `waiting` when it needs you;

@@ -81,3 +81,17 @@ export {
 } from "./factory/service.js";
 export type { TemplateSource } from "./factory/source.js";
 export { offeredTemplates } from "./agent-step.js";
+export { DispatchError, type ExecutionDispatcher } from "./execution.js";
+export { buildExecutionStack, type ExecutionStack, type ExecutionStackOptions } from "./stack.js";
+export {
+  SECRET_VARIABLES,
+  applySecretFiles,
+  applyServicePasswords,
+  createExecutionRuntime,
+  executionEnvProblems,
+  executionEnvSchema,
+  executionEnvShape,
+  unsetIfEmpty,
+  type ExecutionEnv,
+  type ExecutionRuntime,
+} from "./runtime.js";

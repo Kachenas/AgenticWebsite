@@ -64,8 +64,9 @@ export const SECRET_RULES: readonly SecretRule[] = [
   {
     id: "connection-string-password",
     description: "Connection string with an embedded password",
+    // A `${VARIABLE}` reference (Compose, shell) is not a literal password.
     pattern:
-      /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp):\/\/[^:@/\s]+:[^@/\s]{12,}@/i,
+      /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp):\/\/[^:@/\s]+:(?!\$\{)[^@/\s]{12,}@/i,
     grep: "(postgres|postgresql|mysql|mongodb|mongodb\\+srv|redis|amqp)://[^:@/[:space:]]+:[^@/[:space:]]{12,}@",
   },
   {

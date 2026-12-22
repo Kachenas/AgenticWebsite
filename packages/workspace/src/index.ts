@@ -75,3 +75,10 @@ export {
   type SecretFinding,
   type SecretRule,
 } from "./secrets.js";
+export {
+  REMOTE_PROTOCOL_VERSION,
+  RemoteWorkspaceProvider,
+  WorkspaceHost,
+  type RemoteProviderOptions,
+  type WorkspaceHostOptions,
+} from "./remote.js";

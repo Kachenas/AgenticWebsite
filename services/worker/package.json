@@ -1,0 +1,43 @@
+{
+  "name": "@atlas/worker",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Atlas execution worker: consumes queued developer, QA, and delivery jobs; optionally serves its workspaces to remote clients (ADR-017).",
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run --project unit",
+    "test:integration": "vitest run --project integration",
+    "dev": "tsx watch --env-file-if-exists=../../.env src/main.ts",
+    "start": "node --env-file-if-exists=../../.env dist/main.js",
+    "clean": "rm -rf dist coverage .turbo"
+  },
+  "dependencies": {
+    "@atlas/agent-runtime": "workspace:*",
+    "@atlas/agents": "workspace:*",
+    "@atlas/contracts": "workspace:*",
+    "@atlas/database": "workspace:*",
+    "@atlas/observability": "workspace:*",
+    "@atlas/orchestrator": "workspace:*",
+    "@atlas/queue": "workspace:*",
+    "@atlas/storage": "workspace:*",
+    "@atlas/workspace": "workspace:*",
+    "pino": "^10.4.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@atlas/config": "workspace:*",
+    "@atlas/templates": "workspace:*",
+    "@types/node": "^26.6.12",
+    "drizzle-orm": "^0.45.4",
+    "eslint": "^10.17.0",
+    "tsx": "^4.23.16",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
+  }
+}

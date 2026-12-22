@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { lstat, mkdir, realpath, rm } from "node:fs/promises";
+import { chown, lstat, mkdir, realpath, rm } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -63,6 +63,14 @@ export interface RunArgsInput {
   image: string;
   user: string;
   limits: WorkspaceResourceLimits;
+}
+
+/** True for `registry.host[:port]/name...` references (a dot or port in the first segment). */
+export function isRegistryImage(image: string): boolean {
+  const first = image.split("/")[0] ?? "";
+  return (
+    image.includes("/") && (first.includes(".") || first.includes(":") || first === "localhost")
+  );
 }
 
 /**
@@ -163,6 +171,14 @@ export class LocalDockerWorkspaceProvider implements WorkspaceProvider {
   async ensureImage(): Promise<void> {
     const inspect = await this.cli(["image", "inspect", "--format", "{{.Id}}", this.image]);
     if (inspect.exitCode === 0) return;
+    // A registry image (e.g. ECR, built and scanned in CI) is pulled, never rebuilt locally.
+    if (isRegistryImage(this.image)) {
+      const pull = await this.cli(["pull", "--quiet", this.image], 600_000);
+      if (pull.exitCode !== 0) {
+        throw new WorkspaceError("provider_error", `Pulling workspace image ${this.image} failed`);
+      }
+      return;
+    }
     const build = await this.cli(["build", "--tag", this.image, IMAGE_CONTEXT_DIR], 600_000);
     if (build.exitCode !== 0) {
       throw new WorkspaceError("provider_error", `Building workspace image ${this.image} failed`);
@@ -423,6 +439,13 @@ export class LocalDockerWorkspaceProvider implements WorkspaceProvider {
     const stat = await lstat(dir);
     if (stat.isSymbolicLink() || !stat.isDirectory() || !isWithin(rootReal, await realpath(dir))) {
       throw new WorkspaceError("invalid_input", "Workspace directory is not a plain directory");
+    }
+    // On Linux the container user must own the directory to write to it (Docker Desktop maps
+    // ownership; Linux does not). A worker driving the host's Docker runs as root and hands the
+    // directory over; the parent stays owner-only.
+    if (process.getuid?.() === 0) {
+      const [uid = "", gid = ""] = this.user.split(":");
+      await chown(dir, Number(uid), Number(gid));
     }
     return dir;
   }

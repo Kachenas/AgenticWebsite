@@ -1,0 +1,72 @@
+# Continuous integration (ADR-017). Runs on pull requests and on demand only: pushing a branch
+# triggers nothing. No secrets and no cloud access; every model call uses offline providers.
+name: ci
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: atlas
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: atlas
+        ports: ["5442:5432"]
+        options: >-
+          --health-cmd "pg_isready -U atlas" --health-interval 5s --health-retries 20
+      redis:
+        image: redis:7.4-alpine
+        ports: ["6379:6379"]
+    env:
+      DATABASE_URL: postgresql://atlas:ci-only@127.0.0.1:5442/atlas
+      REDIS_URL: redis://127.0.0.1:6379
+      AI_PROVIDER: fake
+      CODING_RUNTIME: fake
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: pnpm security:secrets
+      - run: pnpm security:audit
+      # Docker-backed suites (workspaces, QA browser, S3 mock) run on the GitHub runner's daemon.
+      - run: pnpm test:integration
+      - run: pnpm eval -- --no-store
+
+  terraform:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: infrastructure/terraform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false -input=false
+      - run: terraform validate
+
+  images:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f infrastructure/docker/Dockerfile --target api -t atlas-api:ci .
+      - run: docker build -f infrastructure/docker/Dockerfile --target worker -t atlas-worker:ci .

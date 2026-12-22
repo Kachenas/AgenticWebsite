@@ -24,6 +24,7 @@ An ADR that changes an approved decision in `PROJECT.md` §2 needs human approva
 | [014](./ADR-014-observability-budgets-evaluations.md)   | Observability, budgets, and agent evaluations                      | Accepted |
 | [015](./ADR-015-website-factory-templates.md)           | Website factory, templates, and delivery packages                  | Accepted |
 | [016](./ADR-016-reliability-security-hardening.md)      | Reliability and security hardening                                 | Accepted |
+| [017](./ADR-017-remote-execution-aws-readiness.md)      | Remote execution and AWS readiness                                 | Proposed |
 
 Decisions still to be recorded (from ARCHITECTURE.md §16 and the Phase 0 review):
 

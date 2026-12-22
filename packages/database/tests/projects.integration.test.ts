@@ -68,6 +68,7 @@ describe("migrations", () => {
       "tasks",
       "tool_calls",
       "trace_spans",
+      "workers",
       "workflow_events",
       "workflow_runs",
       "workspaces",

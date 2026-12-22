@@ -63,6 +63,7 @@ beforeAll(async () => {
       qa: untouchable("qa"),
     },
     factory: untouchable("factory"),
+    workers: { db: untouchable("workersDb") },
     monitoring: {
       db: untouchable("db"),
       defaultBudgetUsd: 20,
@@ -96,6 +97,7 @@ describe("authorization review", () => {
       "PUT /projects/:projectId/budget",
       "POST /projects/:projectId/deliveries",
       "GET /templates",
+      "PUT /workers/:workerId/status",
     ]) {
       expect(urls).toContain(expected);
     }

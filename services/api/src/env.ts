@@ -1,7 +1,5 @@
+import { executionEnvProblems, executionEnvShape, unsetIfEmpty } from "@atlas/orchestrator";
 import { z } from "zod";
-
-/** Empty values (e.g. `LANGSMITH_API_KEY=` copied from .env.example) mean "not set". */
-const unsetIfEmpty = (value: unknown) => (value === "" ? undefined : value);
 
 export const LOG_LEVELS = ["fatal", "error", "warn", "info", "debug", "trace", "silent"] as const;
 
@@ -34,66 +32,15 @@ export const apiEnvSchema = z
           .filter(Boolean),
       )
       .pipe(z.array(z.url({ protocol: /^https?$/ })).min(1)),
-    DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
-    REDIS_URL: z.url({ protocol: /^rediss?$/ }),
-
-    /**
-     * Model provider. `fake` returns labelled sample outputs without network calls (offline UI
-     * work and tests). Anthropic credentials are resolved by the SDK itself (ANTHROPIC_API_KEY
-     * or an `ant auth login` profile) and are deliberately not read or logged here.
-     */
-    AI_PROVIDER: z.enum(["anthropic", "fake"]).default("anthropic"),
+    // Execution settings shared with workers (ADR-017): database, Redis, providers, storage,
+    // workspaces, developer, QA, budgets, templates, heartbeats.
+    ...executionEnvShape,
     PM_MODEL: z.string().min(1).default("claude-opus-5-5"),
     PM_EFFORT: z.enum(["low", "medium", "high", "xhigh", "max"]).default("high"),
     PM_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(1_024).max(128_000).default(32_000),
+    /** Queue mode (ADR-017): how often the API advances QA loops whose runs finish in workers. */
+    QA_LOOP_WATCH_INTERVAL_MS: z.coerce.number().int().min(1_000).max(60_000).default(3_000),
 
-    /** Root for documents and artifacts; relative paths resolve from the repository root. */
-    STORAGE_ROOT: z.string().min(1).default("./storage"),
-    DEFAULT_TASK_TIMEOUT_SECONDS: z.coerce.number().int().min(30).max(7_200).default(1_800),
-
-    /**
-     * Coding runtime for the Full-stack Developer (ADR-009). `fake` drives the real, authorized
-     * workspace tools from a script and calls no model; `claude-agent-sdk` is an explicit opt-in
-     * because it runs a paid, autonomous agent loop.
-     */
-    CODING_RUNTIME: z.enum(["claude-agent-sdk", "fake"]).default("fake"),
-    DEVELOPER_MODEL: z.string().min(1).default("claude-opus-5-5"),
-    DEVELOPER_EFFORT: z.enum(["low", "medium", "high", "xhigh", "max"]).default("high"),
-
-    /** Workspace broker (ADR-009). Relative paths resolve from the repository root. */
-    WORKSPACE_ROOT: z.string().min(1).default("./storage/workspaces"),
-    /** Defaults to a tag derived from the bundled Dockerfile, built on first use. */
-    WORKSPACE_IMAGE: z
-      .string()
-      .regex(/^[a-z0-9][a-z0-9._/-]*:[A-Za-z0-9._-]+$/)
-      .optional(),
-    WORKSPACE_CPUS: z.coerce.number().positive().max(16).default(2),
-    WORKSPACE_MEMORY_MB: z.coerce.number().int().min(256).max(65_536).default(2_048),
-    WORKSPACE_PIDS_LIMIT: z.coerce.number().int().min(32).max(4_096).default(256),
-    WORKSPACE_TMPFS_MB: z.coerce.number().int().min(16).max(8_192).default(256),
-    WORKSPACE_DISK_LIMIT_MB: z.coerce.number().int().min(64).max(102_400).default(2_048),
-    WORKSPACE_COMMAND_TIMEOUT_SECONDS: z.coerce.number().int().min(5).max(7_200).default(300),
-    WORKSPACE_MAX_OUTPUT_BYTES: z.coerce.number().int().min(1_024).max(4_194_304).default(65_536),
-
-    /** QA agent and isolated browser (ADR-010). The QA agent writes plans with AI_PROVIDER. */
-    QA_MODEL: z.string().min(1).default("claude-opus-5-5"),
-    QA_EFFORT: z.enum(["low", "medium", "high", "xhigh", "max"]).default("medium"),
-    QA_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(1_024).max(64_000).default(16_000),
-    QA_BROWSER_IMAGE: z
-      .string()
-      .regex(/^[a-z0-9][a-z0-9._/-]*:[A-Za-z0-9._-]+$/)
-      .optional(),
-    QA_RUN_TIMEOUT_SECONDS: z.coerce.number().int().min(60).max(7_200).default(900),
-    QA_STEP_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(120_000).default(10_000),
-    QA_CASE_TIMEOUT_MS: z.coerce.number().int().min(5_000).max(600_000).default(60_000),
-    /** Feedback-loop limits: QA runs per loop and fix attempts per defect before escalation. */
-    QA_MAX_RUNS_PER_LOOP: z.coerce.number().int().min(1).max(20).default(3),
-    QA_MAX_FIX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(2),
-    DEFAULT_PROJECT_BUDGET_USD: z.coerce.number().positive().max(10_000).default(20),
-
-    // Website factory (Phase 10, ADR-015).
-    /** Template catalog; defaults to `templates/` in the repository. */
-    TEMPLATES_DIR: z.preprocess(unsetIfEmpty, z.string().min(1).optional()),
     /**
      * Port for local previews of delivered sites (`http://p-<token>.localhost:<port>/`, loopback
      * only). Unset: previews are off and deliveries carry run instructions only.
@@ -115,7 +62,6 @@ export const apiEnvSchema = z
     OTEL_SERVICE_NAME: z.string().min(1).max(100).default("atlas-api"),
     /** Days to keep spans in `trace_spans` (0 keeps them). */
     SPAN_RETENTION_DAYS: z.coerce.number().int().min(0).max(365).default(7),
-    HEARTBEAT_INTERVAL_MS: z.coerce.number().int().min(1_000).max(300_000).default(10_000),
     RUN_MONITOR_INTERVAL_MS: z.coerce.number().int().min(5_000).max(600_000).default(30_000),
     /** A run with no status change or tool call for this long is reported as stalled. */
     STALLED_RUN_MINUTES: z.coerce.number().int().min(1).max(1_440).default(10),
@@ -130,6 +76,11 @@ export const apiEnvSchema = z
   .refine((env) => !env.LANGSMITH_TRACING || env.LANGSMITH_API_KEY !== undefined, {
     path: ["LANGSMITH_API_KEY"],
     error: "required when LANGSMITH_TRACING is true",
+  })
+  .superRefine((env, ctx) => {
+    for (const problem of executionEnvProblems(env)) {
+      ctx.addIssue({ code: "custom", path: [problem.path], message: problem.message });
+    }
   });
 
 export type ApiEnv = z.infer<typeof apiEnvSchema>;

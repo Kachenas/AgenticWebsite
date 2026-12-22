@@ -1,0 +1,11 @@
+environment                = "staging"
+region                     = "us-east-1"
+availability_zones         = ["us-east-1a", "us-east-1b"]
+vpc_cidr                   = "10.40.0.0/16"
+domain_name                = "atlas-staging.example.com"
+alb_certificate_arn        = "arn:aws:acm:us-east-1:111111111111:certificate/REPLACE"
+cloudfront_certificate_arn = "arn:aws:acm:us-east-1:111111111111:certificate/REPLACE"
+github_repository          = "OWNER/REPOSITORY"
+# Set by the deploy workflow (-var) to the release being deployed.
+api_image    = "111111111111.dkr.ecr.us-east-1.amazonaws.com/atlas/api:REPLACE"
+worker_image = "111111111111.dkr.ecr.us-east-1.amazonaws.com/atlas/worker:REPLACE"

@@ -117,6 +117,27 @@ See the [hardening report](./hardening-report.md) for findings, evidence, and re
 - **Audit attribution.** Starting and cancelling agent runs are audited with the user.
 - **Scans:** `pnpm security:scan` (secrets and `pnpm audit --audit-level high`).
 
+## Remote execution and cloud readiness (Phase 12, ADR-017)
+
+- **Jobs grant nothing.** Queued jobs carry only ids; workers execute what persisted state allows,
+  through the same authorization as local runs. A worker re-reads its own status before every
+  job: one the owner disabled defers work instead of running it.
+- **Signed workspace protocol.** The remote workspace provider signs every request (HMAC-SHA256
+  over method, path, timestamp, nonce, body hash). Unsigned, stale, tampered, and replayed
+  requests are refused (tested). It authenticates but does not encrypt: keep the workspace host
+  on a private network restricted to the API, or behind TLS.
+- **Secrets stay out of images and URLs.** `.dockerignore` excludes `.env`, storage, and backups;
+  secrets can be mounted as files (`*_FILE`); managed database and cache passwords are kept
+  apart from the URLs; in AWS they come from Secrets Manager, and the model key is never in
+  Terraform state.
+- **Workspace hosts are dedicated.** The worker controls Docker through the host socket (root
+  equivalent), so hosts run nothing else. Workspace containers keep the ADR-009 isolation; in AWS
+  the host's only egress is a domain allowlist (Network Firewall) and VPC endpoints, and IMDSv2
+  with hop limit 1 keeps containers from instance credentials.
+- **No automatic cloud changes.** Terraform is applied by an operator from a reviewed plan; CI
+  runs only on pull requests; deploys are manual per environment and assume a short-lived OIDC
+  role limited to images, task definitions, services, the office bucket, and its CDN.
+
 ## Planned documents
 
 | Document                       | Phase                                                        |

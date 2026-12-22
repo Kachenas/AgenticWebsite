@@ -40,14 +40,22 @@ export interface RunHealth {
 export function classifyRuns(
   runs: readonly ActiveRunRow[],
   live: ReadonlySet<string>,
-  options: { now: Date; stallAfterMs: number; currentInstance: string },
+  options: {
+    now: Date;
+    stallAfterMs: number;
+    currentInstance: string;
+    /** Queue mode (ADR-017): queued runs of these agents wait for a worker; never orphaned. */
+    keepQueuedAgentKeys?: ReadonlySet<string>;
+  },
 ): RunHealth[] {
   const findings: RunHealth[] = [];
   for (const run of runs) {
     const last = run.lastActivityAt ?? run.createdAt;
     const idleMs = options.now.getTime() - last.getTime();
     const owner = run.instanceId;
-    const orphaned = owner !== null && owner !== options.currentInstance && !live.has(owner);
+    const waiting = run.status === "queued" && options.keepQueuedAgentKeys?.has(run.agentKey);
+    const orphaned =
+      !waiting && owner !== null && owner !== options.currentInstance && !live.has(owner);
     const stalled = idleMs > options.stallAfterMs;
     if (!orphaned && !stalled) continue;
     findings.push({
@@ -73,6 +81,13 @@ export interface RunMonitorOptions {
   stallAfterMs: number;
   /** Delete stored spans older than this (0 keeps them). */
   spanRetentionMs: number;
+  /** Queue mode (ADR-017): queued runs of these agents wait for a worker, not for this process. */
+  keepQueuedAgentKeys?: ReadonlySet<string>;
+  /**
+   * Called after each check with the live instances, so the host can settle what a dead worker
+   * left behind (blocked tasks, building deliveries).
+   */
+  afterCheck?: (live: ReadonlySet<string>) => Promise<void>;
 }
 
 export class RunMonitor {
@@ -128,6 +143,9 @@ export class RunMonitor {
         now,
         stallAfterMs: this.options.stallAfterMs,
         currentInstance: INSTANCE_ID,
+        ...(this.options.keepQueuedAgentKeys
+          ? { keepQueuedAgentKeys: this.options.keepQueuedAgentKeys }
+          : {}),
       });
       for (const finding of findings) {
         const run = runs.find((r) => r.id === finding.runId);
@@ -139,6 +157,7 @@ export class RunMonitor {
       const stalled = new Set(findings.filter((f) => f.reason === "stalled").map((f) => f.runId));
       for (const id of this.reportedStalls) if (!stalled.has(id)) this.reportedStalls.delete(id);
 
+      if (this.options.afterCheck) await this.options.afterCheck(live);
       if (this.options.spanRetentionMs > 0) {
         await pruneSpans(db, new Date(now.getTime() - this.options.spanRetentionMs));
       }

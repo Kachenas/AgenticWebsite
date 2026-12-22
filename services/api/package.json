@@ -4,6 +4,9 @@
   "private": true,
   "description": "Atlas Engine HTTP API (Fastify).",
   "type": "module",
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
@@ -22,6 +25,7 @@
     "@atlas/database": "workspace:*",
     "@atlas/observability": "workspace:*",
     "@atlas/orchestrator": "workspace:*",
+    "@atlas/queue": "workspace:*",
     "@atlas/storage": "workspace:*",
     "@atlas/templates": "workspace:*",
     "@atlas/workspace": "workspace:*",

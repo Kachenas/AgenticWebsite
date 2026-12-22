@@ -21,6 +21,8 @@ import {
   QA_LOOP_STATUSES,
   TASK_KINDS,
   DELIVERY_STATUSES,
+  WORKER_STATUSES,
+  type ExecutionJobKind,
   type ScaffoldRecord,
   type WorkspaceResourceLimits,
 } from "@atlas/contracts";
@@ -238,6 +240,8 @@ export const agentRuns = pgTable(
     instanceId: text("instance_id"),
     /** Last status change or tool call; long silence marks a run as stalled. */
     lastActivityAt: timestamptz("last_activity_at"),
+    /** Set when a user cancels a run executing in another process (a worker, ADR-017). */
+    cancelRequestedAt: timestamptz("cancel_requested_at"),
     startedAt: timestamptz("started_at"),
     endedAt: timestamptz("ended_at"),
     error: jsonb("error").$type<AgentRunErrorJson>(),
@@ -817,5 +821,30 @@ export const deliveries = pgTable(
       .where(sql`${t.status} = 'building'`),
     check("deliveries_status_check", inList(t.status, DELIVERY_STATUSES)),
     check("deliveries_created_by_type_check", inList(t.createdByType, ACTOR_TYPES)),
+  ],
+);
+
+/**
+ * Registered execution workers (ADR-017): local or remote processes that consume execution jobs.
+ * A worker registers on start and beats while running; the owner can disable it.
+ */
+export const workers = pgTable(
+  "workers",
+  {
+    /** The worker process's instance id (also used in `agent_runs.instance_id`). */
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    host: text("host").notNull(),
+    version: text("version").notNull(),
+    capabilities: jsonb("capabilities").$type<ExecutionJobKind[]>().notNull(),
+    status: text("status", { enum: WORKER_STATUSES }).notNull().default("active"),
+    heartbeatIntervalMs: integer("heartbeat_interval_ms").notNull(),
+    activeJobs: integer("active_jobs").notNull().default(0),
+    registeredAt: timestamptz("registered_at").notNull().defaultNow(),
+    lastSeenAt: timestamptz("last_seen_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("workers_last_seen_idx").on(t.lastSeenAt),
+    check("workers_status_check", inList(t.status, WORKER_STATUSES)),
   ],
 );

@@ -176,15 +176,28 @@ export async function failInterruptedRuns(
   executor: DbExecutor,
   /** Instances still beating (ADR-014): their runs are alive and left alone. */
   liveInstances: ReadonlySet<string> = new Set(),
+  options: {
+    /**
+     * Agents whose `queued` runs wait in the job queue (queue mode, ADR-017): they belong to no
+     * process until a worker claims them, so a restart does not interrupt them.
+     */
+    keepQueuedAgentIds?: ReadonlySet<string>;
+  } = {},
 ): Promise<string[]> {
   const active = await executor
-    .select({ id: agentRuns.id, status: agentRuns.status, instanceId: agentRuns.instanceId })
+    .select({
+      id: agentRuns.id,
+      status: agentRuns.status,
+      instanceId: agentRuns.instanceId,
+      agentId: agentRuns.agentId,
+    })
     .from(agentRuns)
     .where(notInArray(agentRuns.status, [...TERMINAL_AGENT_STATUSES]));
 
   const failed: string[] = [];
-  for (const { id, status, instanceId } of active) {
+  for (const { id, status, instanceId, agentId } of active) {
     if (instanceId !== null && liveInstances.has(instanceId)) continue;
+    if (status === "queued" && options.keepQueuedAgentIds?.has(agentId)) continue;
     const run = await transitionAgentRun(executor, id, [status], "failed", {
       endedAt: new Date(),
       error: {

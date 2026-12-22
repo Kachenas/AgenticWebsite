@@ -17,13 +17,16 @@ import {
   TERMINAL_AGENT_STATUSES,
   type AgentRunError,
   type AgentRunOutcome,
+  developerRunInputSchema,
   type DeveloperRunInput,
   type TaskExecution,
   type ToolCall,
 } from "@atlas/contracts";
 import {
   PG_ERROR_CODES,
+  claimQueuedRun,
   createAgentRun,
+  requestRunCancel,
   getAgentRun,
   getDocument,
   getPgErrorDetails,
@@ -64,6 +67,7 @@ import {
   requirementsContentSchema,
   type DocumentStore,
 } from "../documents.js";
+import type { ExecutionDispatcher } from "../execution.js";
 import type { WebsiteFactory } from "../factory/service.js";
 import type { TaskService } from "../tasks/service.js";
 import type { WorkspaceService } from "../workspaces/service.js";
@@ -109,6 +113,8 @@ export interface DeveloperServiceDeps {
   workspaces: WorkspaceService;
   runtime: CodingRuntime;
   agentId: string;
+  /** Queue for remote execution (ADR-017); runs execute in this process when absent. */
+  dispatcher?: ExecutionDispatcher;
   /** Website factory (ADR-015): scaffolds the approved template before the first task. */
   factory?: Pick<WebsiteFactory, "ensureScaffold" | "developerContext">;
   config: DeveloperConfig;
@@ -290,10 +296,99 @@ export class DeveloperExecutionService {
       correlationId: ctx.correlationId,
     });
 
+    if (this.deps.dispatcher) {
+      try {
+        await this.deps.dispatcher.dispatch({
+          kind: "developer_run",
+          id: run.id,
+          correlationId: ctx.correlationId,
+        });
+      } catch (error) {
+        this.deps.logger.error({ err: error, runId: run.id }, "developer run could not be queued");
+        await transitionAgentRun(db, run.id, ["queued"], "failed", {
+          endedAt: new Date(),
+          error: {
+            failureClass: "provider_error",
+            code: "dispatch_failed",
+            message: "The run could not be queued for a worker",
+            retryable: true,
+          },
+        });
+        await this.blockTask(taskId, "The developer run could not be queued for a worker");
+        throw new DeveloperCommandError("conflict", "The run could not be queued; try again");
+      }
+      return { agentRunId: run.id, taskId, workspaceId: null, status: "queued" };
+    }
+    this.launch(run, task, branch, ctx.correlationId);
+    return { agentRunId: run.id, taskId, workspaceId: null, status: "queued" };
+  }
+
+  /**
+   * Execute a queued run in this process (a worker, ADR-017). Returns false when the run is no
+   * longer queued (already taken, finished, or cancelled): duplicate job deliveries are no-ops.
+   */
+  async executeQueued(runId: string, instanceId: string = INSTANCE_ID): Promise<boolean> {
+    const { db } = this.deps;
+    const run = await getAgentRun(db, runId);
+    if (run?.agentKey !== DEVELOPER_KEY || run.status !== "queued") return false;
+    if (run.cancelRequestedAt) {
+      if (
+        await transitionAgentRun(db, runId, ["queued"], "cancelled", {
+          endedAt: new Date(),
+          error: {
+            failureClass: "cancelled",
+            code: "cancelled",
+            message: "Cancelled by a user before it started",
+            retryable: true,
+          },
+        })
+      ) {
+        if (run.taskId) await this.blockTask(run.taskId, "Developer run cancelled");
+      }
+      return false;
+    }
+    if (!(await claimQueuedRun(db, runId, instanceId))) return false;
+    const task = run.taskId ? await getTask(db, run.taskId) : null;
+    const input = developerRunInputSchema.safeParse(run.input);
+    if (!task || !input.success) {
+      await transitionAgentRun(db, runId, ["queued"], "failed", {
+        endedAt: new Date(),
+        error: {
+          failureClass: "validation_error",
+          code: "invalid_job",
+          message: "The queued run no longer matches a valid task",
+          retryable: false,
+        },
+      });
+      return false;
+    }
+    const entry = this.launch(
+      { ...run, instanceId },
+      task,
+      input.data.branch,
+      run.correlationId ?? `run:${runId}`,
+    );
+    await entry.promise;
+    return true;
+  }
+
+  /** Runs executing in this process (workers poll these for cancellation requests). */
+  inFlightRunIds(): string[] {
+    return [...this.inFlight.keys()];
+  }
+
+  private launch(
+    run: AgentRunRow,
+    task: TaskRecord,
+    branch: string,
+    correlationId: string,
+  ): InFlight {
+    const { db } = this.deps;
+    const taskId = task.id;
     const controller = new AbortController();
     const entry: InFlight = { controller, reason: null, promise: Promise.resolve() };
     entry.promise = observeRun(db, run, DEVELOPER_KEY, COMPONENTS.developer, () =>
-      this.execute(run, task, branch, ctx.correlationId, entry),
+      this.execute(run, task, branch, correlationId, entry),
     ).finally(async () => {
       this.inFlight.delete(run.id);
       const final = await getAgentRun(db, run.id).catch(() => null);
@@ -307,7 +402,7 @@ export class DeveloperExecutionService {
       }
     });
     this.inFlight.set(run.id, entry);
-    return { agentRunId: run.id, taskId, workspaceId: null, status: "queued" };
+    return entry;
   }
 
   /** Cancel a developer run. Work already written stays in the worktree. */
@@ -337,6 +432,12 @@ export class DeveloperExecutionService {
       throw new DeveloperCommandError("conflict", "Only developer runs can be cancelled here");
     }
     if ((TERMINAL_AGENT_STATUSES as readonly string[]).includes(run.status)) return;
+    // Queue mode (ADR-017): a run claimed by a live worker is cancelled by that worker, which
+    // polls for the request. Queued runs are cancelled here; no worker can claim them afterwards.
+    if (this.deps.dispatcher && run.status !== "queued" && run.instanceId !== INSTANCE_ID) {
+      await requestRunCancel(this.deps.db, runId);
+      return;
+    }
     // Not running in this process (e.g. left over from a crash): record it as cancelled.
     await transitionAgentRun(this.deps.db, runId, [run.status], "cancelled", {
       endedAt: new Date(),

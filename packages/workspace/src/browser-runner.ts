@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { lstat, mkdir, readdir, realpath } from "node:fs/promises";
+import { chmod, lstat, mkdir, readdir, realpath } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { testRunResultSchema, type TestPlan, type TestRunResult } from "@atlas/contracts";
 
-import { MANAGED_LABEL, containerName } from "./docker-provider.js";
+import { MANAGED_LABEL, containerName, isRegistryImage } from "./docker-provider.js";
 import { spawnBounded } from "./process.js";
 import { WorkspaceError } from "./provider.js";
 
@@ -134,6 +134,14 @@ export class DockerBrowserRunner {
       },
     );
     if (inspect.exitCode === 0) return;
+    if (isRegistryImage(this.image)) {
+      const pull = await spawnBounded(this.docker, ["pull", "--quiet", this.image], {
+        maxOutputBytes: 16_384,
+        hardTimeoutMs: 600_000,
+      });
+      if (pull.exitCode !== 0) throw new Error(`Pulling QA browser image ${this.image} failed`);
+      return;
+    }
     const build = await spawnBounded(
       this.docker,
       ["build", "--tag", this.image, BROWSER_IMAGE_CONTEXT_DIR],
@@ -153,6 +161,9 @@ export class DockerBrowserRunner {
   async run(input: BrowserRunInput): Promise<BrowserRunOutput> {
     await this.ensureImage();
     await mkdir(input.artifactDir, { recursive: true, mode: 0o700 });
+    // On Linux, the browser's user (pwuser) must be able to write evidence here. As root (a
+    // workspace host), open this fresh, per-run directory; its parent stays owner-only.
+    if (process.getuid?.() === 0) await chmod(input.artifactDir, 0o777);
     const args = buildBrowserRunArgs({
       runId: input.runId,
       workspaceId: input.workspaceId,

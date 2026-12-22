@@ -190,6 +190,7 @@ export {
   type WorkQueueStats,
 } from "./repositories/monitoring.js";
 export {
+  claimDelivery,
   finishDelivery,
   getDelivery,
   getProjectTemplate,
@@ -210,3 +211,15 @@ export {
   type BackupOptions,
   type RestoreOptions,
 } from "./backup.js";
+export {
+  cancelRequested,
+  claimQueuedRun,
+  getWorker,
+  listWorkers,
+  registerWorker,
+  requestRunCancel,
+  setWorkerStatus,
+  touchWorker,
+  type WorkerRegistration,
+  type WorkerRow,
+} from "./repositories/workers.js";
