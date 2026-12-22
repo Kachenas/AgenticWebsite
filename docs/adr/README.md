@@ -15,8 +15,8 @@ An ADR that changes an approved decision in `PROJECT.md` §2 needs human approva
 | [005](./ADR-005-document-storage-adapter.md)            | Document storage adapter (local filesystem first)                  | Accepted |
 | [006](./ADR-006-phase-2-agent-execution.md)             | Phase 2 agent execution: provider adapter and in-process runs      | Accepted |
 | [007](./ADR-007-langgraph-planning-workflow.md)         | LangGraph planning workflow, embedded orchestrator, human approval | Accepted |
-| [008](./ADR-008-tasks-delegation-agent-registry.md)     | Tasks, dependencies, delegation, and the agent registry            | Proposed |
-| [009](./ADR-009-workspace-broker-and-coding-runtime.md) | Workspace broker, local Docker isolation, and the coding runtime   | Proposed |
+| [008](./ADR-008-tasks-delegation-agent-registry.md)     | Tasks, dependencies, delegation, and the agent registry            | Accepted |
+| [009](./ADR-009-workspace-broker-and-coding-runtime.md) | Workspace broker, local Docker isolation, and the coding runtime   | Accepted |
 
 Decisions still to be recorded (from ARCHITECTURE.md §16 and the Phase 0 review):
 

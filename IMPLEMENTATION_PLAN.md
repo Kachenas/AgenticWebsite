@@ -481,8 +481,8 @@ Update this table as work is completed.
 | 1. Infrastructure/database | Complete | Migrations and persistence tests; `pnpm test:integration` passes |
 | 2. Project Manager agent | Implemented — live model smoke test deferred until all phases are done | Valid plan from brief (fake provider); `pnpm test:integration` passes |
 | 3. LangGraph workflow | Complete | Pause/resume/recovery tests; restart-during-approval and kill -9 recovery verified |
-| 4. Specialist agents | Implemented — pending review (ADR-008 proposed) | Tasks from approved plan, cycle rejection, evidence-gated completion, scoped handoffs |
-| 5. Workspace/coding runtime | Implemented — pending review (ADR-009 proposed); live Agent SDK run deferred | Isolation baseline verified against real Docker; developer runs with fake runtime; `pnpm test:integration` passes |
+| 4. Specialist agents | Complete (ADR-008 accepted) | Tasks from approved plan, cycle rejection, evidence-gated completion, scoped handoffs |
+| 5. Workspace/coding runtime | Complete (ADR-009 accepted) — live Agent SDK run deferred until all phases are done | Isolation baseline verified against real Docker; developer runs with fake runtime; `pnpm test:integration` passes |
 | 6. QA feedback loop | Not started | Browser tests and defect cycle |
 | 7. Office dashboard | Not started | Realtime project management UI |
 | 8. 3D office | Not started | State-driven avatars |
