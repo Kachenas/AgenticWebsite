@@ -1,8 +1,8 @@
 # ADR-011: Local owner authentication and server-side authorization
 
-- **Status:** Proposed — awaiting project owner approval
+- **Status:** Accepted
 - **Date:** 2026-12-22
-- **Deciders:** Technical lead (proposal); project owner (approval)
+- **Deciders:** Technical lead (proposal); project owner (approved 2026-12-22)
 
 ## Context
 

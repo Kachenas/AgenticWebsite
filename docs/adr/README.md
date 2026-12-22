@@ -18,8 +18,8 @@ An ADR that changes an approved decision in `PROJECT.md` §2 needs human approva
 | [008](./ADR-008-tasks-delegation-agent-registry.md)     | Tasks, dependencies, delegation, and the agent registry            | Accepted |
 | [009](./ADR-009-workspace-broker-and-coding-runtime.md) | Workspace broker, local Docker isolation, and the coding runtime   | Accepted |
 | [010](./ADR-010-qa-browser-and-defect-loop.md)          | Independent QA browser, defects, and the bounded feedback loop     | Accepted |
-| [011](./ADR-011-local-owner-authentication.md)          | Local owner authentication and server-side authorization           | Proposed |
-| [012](./ADR-012-realtime-events-and-office.md)          | Realtime event delivery and the office application                 | Proposed |
+| [011](./ADR-011-local-owner-authentication.md)          | Local owner authentication and server-side authorization           | Accepted |
+| [012](./ADR-012-realtime-events-and-office.md)          | Realtime event delivery and the office application                 | Accepted |
 
 Decisions still to be recorded (from ARCHITECTURE.md §16 and the Phase 0 review):
 

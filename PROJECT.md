@@ -42,6 +42,10 @@ These decisions are the initial source of truth. Change them only through a docu
 | Observability | OpenTelemetry; LangSmith for LangGraph tracing when enabled |
 | Monorepo | pnpm workspaces + Turborepo |
 | Local infrastructure | Docker Compose for PostgreSQL and Redis; application services run locally initially |
+| Agent workspaces | Local Docker containers (no network, non-root, read-only root filesystem, resource limits); one per project, one git worktree per task (ADR-009) |
+| Browser QA isolation | Separate Playwright container sharing only the workspace loopback; no source mount (ADR-010) |
+| Authentication | Single local owner: access token exchanged for an HttpOnly session cookie; server-side role checks (ADR-011) |
+| Realtime delivery | Durable event tables as the outbox; Socket.IO notifications; clients re-fetch authoritative state (ADR-012) |
 
 ### 2.1 Decision boundaries
 
@@ -121,6 +125,8 @@ Start small and add roles only when there is a distinct responsibility and measu
 | DevOps Engineer | Build/deployment preparation and infrastructure changes | Later, tightly gated |
 
 For the first vertical slice, implement only the Project Manager. Add the Designer and Developer after persistence, approvals, and workflow recovery are working. Add QA before claiming website generation is complete.
+
+Current execution status (Phase 7): the Project Manager, Full-stack Developer, and QA Engineer are executable. The UI/UX Designer, Software Architect, Code Reviewer, and DevOps Engineer are registered (definitions, prompts, output schemas) so plan tasks always have an owner, but are not executed yet. See `docs/adr/` for the decisions behind each.
 
 ## 7. Engineering principles
 
@@ -206,4 +212,5 @@ When working in this repository:
 The first milestone is successful when a user can submit a website brief, receive a structured project plan from the Project Manager agent, approve or request changes, and see the resulting project, tasks, workflow state, and event history persisted in PostgreSQL and displayed in the web dashboard.
 
 The 3D office is not required for this first milestone.
-    
+
+Status: met in Phase 7. The office dashboard runs this flow end to end against the persisted backend (browser e2e test `pnpm test:e2e`); see IMPLEMENTATION_PLAN.md §7.

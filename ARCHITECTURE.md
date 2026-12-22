@@ -104,6 +104,8 @@ project-atlas/
 
 Keep package names and workspace boundaries consistent. Avoid creating empty abstractions without a current consumer.
 
+**Current state (Phase 7).** Implemented: `apps/office`, `services/api`, `services/orchestrator`, `services/agent-runtime`, and `packages/{config, contracts, database, agents, storage, tools, workspace}`. Not yet created (no consumer): `services/worker`, `packages/{workflows, events, knowledge, observability}`, `templates/`, `infrastructure/`, and the top-level `tests/` folders (tests live next to each package; the browser e2e test is in `services/api/tests`). Event schemas live in `packages/contracts`, the workspace provider and command policy in `packages/workspace` (ADR-009), and validated tools with authorization in `packages/tools`.
+
 ## 4. Runtime responsibilities
 
 ### 4.1 Office UI
@@ -119,6 +121,8 @@ Responsibilities:
 
 The office UI must not call model providers directly and must not make authorization decisions.
 
+Implemented (ADR-012): Vue 3 + TypeScript + Vite in `apps/office`; it reaches the API through a same-origin proxy (`/api`, `/socket.io`), validates every response with the shared Zod contracts, and never renders data as HTML. The 3D scene is Phase 8.
+
 ### 4.2 API service
 
 Responsibilities:
@@ -129,6 +133,8 @@ Responsibilities:
 - Workflow start/pause/resume/cancel commands.
 - Event subscription and Socket.IO connection handling.
 - Health/readiness endpoints.
+
+Implemented authentication (ADR-011): a single local owner. `ATLAS_ACCESS_TOKEN` is exchanged for an HMAC-signed, HttpOnly, SameSite=Strict session cookie (or sent as a bearer token by scripts). Every route except `/health`, `/ready`, and `/auth/session` requires authentication; cookie-authenticated writes must come from an allowed office origin; approval decisions require the `owner` role.
 
 ### 4.3 Orchestrator
 
@@ -142,6 +148,8 @@ Responsibilities:
 
 The graph should store identifiers and compact structured state, not large source files or full artifact contents. Store those externally and refer to them by ID/path.
 
+Current state: the orchestrator runs embedded in the API process (ADR-007) until the worker service exists. The planning workflow is a LangGraph graph; developer runs (ADR-009) and the bounded QA → fix → re-verify loop (ADR-010) are in-process services whose state is fully persisted (`agent_runs`, `tasks`, `defects`, `qa_loops`) and reconciled after a restart. Moving them into LangGraph graphs and BullMQ workers is planned with the worker split.
+
 ### 4.4 Worker
 
 Responsibilities:
@@ -153,6 +161,8 @@ Responsibilities:
 - Emit structured events and results.
 
 Workers must be idempotent. A duplicate job must not create duplicate irreversible side effects.
+
+Current state: not yet built. Long-running work (planning, developer, and QA runs) executes in the API process (ADR-006, ADR-007); on restart, interrupted runs are marked failed and their tasks/workflows are recovered or escalated explicitly.
 
 ### 4.5 Agent runtime
 
@@ -177,6 +187,8 @@ Responsibilities:
 - Manage workspace lifecycle and cleanup.
 
 Initial provider: local Docker. Future providers may include VM-backed or cloud task execution.
+
+Implemented (ADR-009, ADR-010): `LocalDockerWorkspaceProvider` drives the Docker CLI with argument arrays. Git and file operations run inside the container (never on the host); file access is realpath-checked. Commands are argv arrays under the `workspace-commands.v1` policy (no shell; dependency installation and merges return `requires_approval`). The broker also serves a preview of a task worktree on the container's loopback, which the isolated QA browser container reaches by sharing that network namespace.
 
 ## 5. Agent execution model
 
@@ -336,6 +348,8 @@ Use PostgreSQL and Drizzle. UUID primary keys are recommended. Use UTC timestamp
 | `model_usage` | id, agent_run_id, provider, model, input_tokens, output_tokens, cached_tokens, estimated_cost, pricing_version |
 | `audit_logs` | id, project_id, actor_type, actor_id, action, target_type, target_id, metadata, created_at |
 
+Implemented so far (migrations `0000`–`0006`): all tables above except `users` and `project_members` (single local owner, ADR-011). Additional tables: `workflow_events` and `task_events` (timelines, with a `sequence` per stream), `defects` and `qa_loops` (ADR-010). `tasks` has `kind` (`work` | `defect`); `tool_calls` records every tool call, allowed or denied (ADR-009). Actors are recorded as `(type, id)` pairs.
+
 ### 8.2 Constraints and indexes
 
 - Unique `agents.key`.
@@ -437,6 +451,8 @@ For important state changes, use a transactional outbox pattern:
 
 Do not rely on an in-memory event emitter as the only record of important events.
 
+Implemented (ADR-012): the durable event tables (`workflow_events`, `task_events`, `agent_events`) are the outbox; each row commits in the same transaction as its change. A publisher tails them by `sequence`, delivers late-committing rows without duplicates (it waits for gaps before advancing), and pushes notifications through the Socket.IO gateway. Clients deduplicate by `eventId`.
+
 ### 9.2 Realtime UI
 
 - Socket.IO sends event notifications.
@@ -444,6 +460,8 @@ Do not rely on an in-memory event emitter as the only record of important events
 - Events update local presentation state.
 - UI must tolerate missed, repeated, and out-of-order events.
 - Include event IDs and timestamps; use sequence/version numbers where ordering is important.
+
+Implemented (ADR-012): events carry `stream`, `sequence`, and the `subject` to re-fetch. The office re-fetches on relevant events (debounced), applies only the newest response, merges timelines by event id, and re-fetches everything after every reconnect or `atlas:resync`. `GET /projects/:projectId/events` serves the same envelopes as a timeline.
 
 ## 10. 3D office architecture
 
@@ -527,6 +545,8 @@ Future implementations: VM-backed sandbox, cloud task, or remote worker provider
 
 Docker containers are not a perfect hostile-code sandbox. Use stronger VM isolation before running arbitrary third-party code at scale.
 
+Implemented (ADR-009, ADR-010), verified by integration tests against a real Docker daemon: non-root user, `--network none`, `--cap-drop ALL`, `no-new-privileges`, read-only root filesystem with a size-limited `/tmp`, CPU/memory/pids limits, the workspace as the only mount, and no host environment. The QA browser container joins only the workspace's network namespace (loopback, no external network), mounts only a fresh artifacts directory (never source), and runs with the same hardening. The disk quota is a soft check.
+
 ### 11.3 Tool authorization
 
 Tool schemas must validate inputs. Authorization must be enforced server-side based on:
@@ -539,6 +559,8 @@ Tool schemas must validate inputs. Authorization must be enforced server-side ba
 - Resource and budget limits.
 
 Prompts are not security controls.
+
+Implemented (ADR-009): `ToolExecutor` checks every call against persisted state (allowlist, `canModifySource`, run and task assignment, workspace ownership, tool-call limit) and records it in `tool_calls`; calls that cannot be recorded fail closed.
 
 ## 12. Agent definition contract
 
@@ -589,7 +611,7 @@ Suggested local development ports:
 
 | Service | Port |
 |---|---:|
-| Vue/Vite office | 5173 |
+| Vue/Vite office | 5173 (`pnpm dev:office`; proxies `/api` and `/socket.io` to the API) |
 | Fastify API | 3000 |
 | PostgreSQL | 5442 (host) → 5432 (container); see ADR-003 |
 | Redis | 6379 |
@@ -630,6 +652,8 @@ Each ADR should include:
 - Alternatives considered.
 - Consequences.
 - Date/status.
+
+Recorded so far (see `docs/adr/README.md`): ADR-001 baseline stack; ADR-002 monorepo conventions; ADR-003 PostgreSQL host port; ADR-004 persistence conventions; ADR-005 storage adapter; ADR-006 agent execution and provider adapter; ADR-007 LangGraph planning workflow; ADR-008 tasks, delegation, and agent registry; ADR-009 workspace broker, Docker isolation, and coding runtime (Claude Agent SDK); ADR-010 QA browser, defects, and feedback loop; ADR-011 local owner authentication; ADR-012 realtime event delivery and the office.
 
 Record decisions such as:
 - Selecting LangGraph.js.
