@@ -3,7 +3,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { createAgentRegistry } from "@atlas/agents";
-import { createDatabase, createProjectRepository, failInterruptedRuns } from "@atlas/database";
+import {
+  createDatabase,
+  createProjectRepository,
+  failInterruptedRuns,
+  listStreamEventsAfter,
+  maxEventSequences,
+} from "@atlas/database";
 import {
   DEVELOPER_KEY,
   DeveloperExecutionService,
@@ -223,6 +229,21 @@ const app = await buildApp(
     workflows: { engine, queries: new WorkflowQueries(database.db, documents) },
     tasks: { service: tasks, registry, agentIds },
     execution: { workspaces, developer, qa },
+    auth: {
+      mode: "token",
+      accessToken: env.ATLAS_ACCESS_TOKEN,
+      sessionTtlMs: env.SESSION_TTL_HOURS * 3_600_000,
+      allowedOrigins: env.OFFICE_ORIGIN,
+      // Local-first over http://localhost; set true behind HTTPS.
+      secureCookies: env.OFFICE_ORIGIN.every((origin) => origin.startsWith("https://")),
+    },
+    realtime: {
+      source: {
+        maxSequences: () => maxEventSequences(database.db),
+        eventsAfter: (stream, after, limit) =>
+          listStreamEventsAfter(database.db, stream, after, limit),
+      },
+    },
     readinessChecks: {
       postgres: () => database.ping(),
       redis: async () => {

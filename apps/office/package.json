@@ -1,0 +1,41 @@
+{
+  "name": "@atlas/office",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Atlas Office: Vue 3 management dashboard for projects, tasks, agents, and approvals.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc --noEmit -p tsconfig.app.json && vite build",
+    "preview": "vite preview",
+    "typecheck": "vue-tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.node.json",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "clean": "rm -rf dist coverage .turbo"
+  },
+  "devDependencies": {
+    "@atlas/config": "workspace:*",
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.12",
+    "@vitejs/plugin-vue": "^6.1.2",
+    "@vue/test-utils": "^2.6.0",
+    "eslint": "^10.17.0",
+    "eslint-config-prettier": "^10.2.0",
+    "eslint-plugin-vue": "^10.13.0",
+    "globals": "^17.15.0",
+    "happy-dom": "^21.0.4",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.76.0",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2",
+    "vue-eslint-parser": "^10.5.1",
+    "vue-tsc": "^3.4.4"
+  },
+  "dependencies": {
+    "@atlas/contracts": "workspace:*",
+    "socket.io-client": "^4.8.4",
+    "vue": "^3.5.48",
+    "vue-router": "^5.7.6",
+    "zod": "^4.6.7"
+  }
+}

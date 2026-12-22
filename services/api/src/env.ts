@@ -12,6 +12,24 @@ export const apiEnvSchema = z.object({
   APP_HOST: z.string().min(1).default("127.0.0.1"),
   APP_PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
   LOG_LEVEL: z.enum(LOG_LEVELS).default("info"),
+
+  /**
+   * Owner access token (ADR-011): exchanged for a session cookie by the office, or sent as a
+   * bearer token by scripts. Required; generate one with `openssl rand -base64 36`.
+   */
+  ATLAS_ACCESS_TOKEN: z.string().min(32),
+  SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(720).default(12),
+  /** Origins of the office allowed to use session cookies for writes (comma-separated). */
+  OFFICE_ORIGIN: z
+    .string()
+    .default("http://localhost:5173,http://127.0.0.1:5173")
+    .transform((value) =>
+      value
+        .split(",")
+        .map((o) => o.trim())
+        .filter(Boolean),
+    )
+    .pipe(z.array(z.url({ protocol: /^https?$/ })).min(1)),
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
   REDIS_URL: z.url({ protocol: /^rediss?$/ }),
 
@@ -89,7 +107,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): ApiEnv {
   if (result.success) return result.data;
 
   const problems = result.error.issues.map((issue) => {
-    const variable = issue.path.join(".") || "(root)";
+    const variable = issue.path[0] === undefined ? "(root)" : String(issue.path[0]);
     const reason = issue.code === "invalid_type" ? "is required" : "is invalid";
     return `${variable} ${reason}`;
   });

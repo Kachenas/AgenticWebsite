@@ -43,6 +43,13 @@
       "when": 1797907199155,
       "tag": "0005_qa_defects_loops",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797909392699,
+      "tag": "0006_event_sequences",
+      "breakpoints": true
     }
   ]
 }

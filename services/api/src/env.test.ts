@@ -5,6 +5,7 @@ import { EnvValidationError, loadEnv } from "./env.js";
 const valid = {
   DATABASE_URL: "postgresql://atlas:s3cret-pw@127.0.0.1:5442/atlas",
   REDIS_URL: "redis://127.0.0.1:6379",
+  ATLAS_ACCESS_TOKEN: "x".repeat(32),
 };
 
 describe("loadEnv", () => {
@@ -38,6 +39,21 @@ describe("loadEnv", () => {
     );
     expect(() => loadEnv({ ...valid, WORKSPACE_IMAGE: "bad image" })).toThrow(
       /WORKSPACE_IMAGE is invalid/,
+    );
+  });
+
+  it("requires a long access token and parses the office origins", () => {
+    expect(() => loadEnv({ ...valid, ATLAS_ACCESS_TOKEN: "short" })).toThrow(
+      /ATLAS_ACCESS_TOKEN is invalid/,
+    );
+    const { ATLAS_ACCESS_TOKEN: _omit, ...withoutToken } = valid;
+    expect(() => loadEnv(withoutToken)).toThrow(/ATLAS_ACCESS_TOKEN is required/);
+    expect(loadEnv(valid).OFFICE_ORIGIN).toEqual([
+      "http://localhost:5173",
+      "http://127.0.0.1:5173",
+    ]);
+    expect(() => loadEnv({ ...valid, OFFICE_ORIGIN: "javascript:alert(1)" })).toThrow(
+      /OFFICE_ORIGIN is invalid/,
     );
   });
 

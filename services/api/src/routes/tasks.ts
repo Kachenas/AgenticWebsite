@@ -22,14 +22,14 @@ export interface TaskRouteOptions {
   /** Registered agent ids by key (from startup registration). */
   agentIds: ReadonlyMap<string, string>;
   projects: ProjectRepository;
-  resolveActor: () => Actor;
+  resolveActor: (request: FastifyRequest) => Actor;
 }
 
 /** Task management, delegation, and the agent registry (Phase 4, ADR-008). */
 export function registerTaskRoutes(app: FastifyInstance, options: TaskRouteOptions): void {
   const { tasks, projects } = options;
   const context = (request: FastifyRequest) => ({
-    actor: options.resolveActor(),
+    actor: options.resolveActor(request),
     correlationId: request.correlationId,
   });
   const taskId = (request: FastifyRequest) =>

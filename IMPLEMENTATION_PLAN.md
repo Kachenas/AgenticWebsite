@@ -484,7 +484,7 @@ Update this table as work is completed.
 | 4. Specialist agents | Complete (ADR-008 accepted) | Tasks from approved plan, cycle rejection, evidence-gated completion, scoped handoffs |
 | 5. Workspace/coding runtime | Complete (ADR-009 accepted) — live Agent SDK run deferred until all phases are done | Isolation baseline verified against real Docker; developer runs with fake runtime; `pnpm test:integration` passes |
 | 6. QA feedback loop | Complete (ADR-010 accepted) — live QA planner run deferred until all phases are done | Isolated Playwright runs against workspace previews; defects with evidence; bounded loop with escalation; `pnpm test:integration` passes |
-| 7. Office dashboard | Not started | Realtime project management UI |
+| 7. Office dashboard | Implemented — pending review (ADR-011, ADR-012 proposed) | Vue office; token sessions; realtime via event-table outbox; browser e2e (`pnpm test:e2e`) covers the first project flow, live updates, and reconnect resync |
 | 8. 3D office | Not started | State-driven avatars |
 | 9. Observability/evaluations | Not started | Traces, costs, evaluation results |
 | 10. Website factory | Not started | Repeatable website delivery |

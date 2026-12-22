@@ -20,7 +20,7 @@ export interface ExecutionRouteOptions {
   developer: DeveloperExecutionService;
   qa?: QaService;
   projects: ProjectRepository;
-  resolveActor: () => Actor;
+  resolveActor: (request: FastifyRequest) => Actor;
 }
 
 /** Workspaces and developer execution (Phase 5, ADR-009). */
@@ -30,7 +30,7 @@ export function registerExecutionRoutes(
 ): void {
   const { workspaces, developer, projects } = options;
   const context = (request: FastifyRequest) => ({
-    actor: options.resolveActor(),
+    actor: options.resolveActor(request),
     correlationId: request.correlationId,
   });
   const requireProject = async (projectId: string) => {

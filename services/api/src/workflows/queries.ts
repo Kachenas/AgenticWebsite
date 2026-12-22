@@ -1,4 +1,5 @@
 import type {
+  AtlasEvent,
   AgentRun,
   Approval,
   ApprovalStatus,
@@ -13,8 +14,11 @@ import {
   getApproval,
   getDocument,
   getWorkflowRun,
+  listAgentRunsForAgent,
   listAgentRunsForProject,
+  listAllApprovals,
   listApprovals,
+  listProjectEvents,
   listDocuments,
   listWorkflowEvents,
   listWorkflowRuns,
@@ -56,6 +60,19 @@ export class WorkflowQueries {
 
   async listApprovals(projectId: string, status?: ApprovalStatus): Promise<Approval[]> {
     return (await listApprovals(this.db, projectId, status)).map(toApprovalDto);
+  }
+
+  async listAllApprovals(status: ApprovalStatus | undefined, limit: number): Promise<Approval[]> {
+    return (await listAllApprovals(this.db, status, limit)).map(toApprovalDto);
+  }
+
+  async listRunsForAgent(agentKey: string, limit: number): Promise<AgentRun[]> {
+    return toAgentRunDtos(this.db, await listAgentRunsForAgent(this.db, agentKey, limit));
+  }
+
+  /** Project timeline across workflow, task, and agent events, newest first. */
+  async listProjectEvents(projectId: string, limit: number): Promise<AtlasEvent[]> {
+    return listProjectEvents(this.db, projectId, limit);
   }
 
   async getRun(runId: string): Promise<AgentRun | null> {

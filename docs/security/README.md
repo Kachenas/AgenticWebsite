@@ -82,6 +82,22 @@ installation needs an approval flow and egress proxy that do not exist yet.
 - **Bounded automation.** The fix loop stops at QA-run and fix-attempt limits and the project
   budget, and escalates to a human with an audit record.
 
+## Authentication and the office (Phase 7, ADR-011, ADR-012)
+
+- **Everything is authenticated** except `/health`, `/ready`, and `/auth/session`: a session
+  cookie (HttpOnly, SameSite=Strict, HMAC-signed, expiring) or the owner bearer token. Socket.IO
+  handshakes use the same credentials. `ATLAS_ACCESS_TOKEN` (32+ characters) is required.
+- **CSRF:** cookie-authenticated writes must carry an allowed `Origin` (`OFFICE_ORIGIN`); sign-in
+  from foreign origins is refused; SameSite=Strict is a second layer.
+- **Brute force:** five failed sign-ins per client per minute, then `429`. Token comparison is
+  timing-safe; failed attempts are logged without the submitted value.
+- **Authorization on the server:** approval decisions require the `owner` role; audit records name
+  the authenticated user.
+- **No XSS sinks:** the office never renders data as HTML (`vue/no-v-html` is a lint error);
+  responses are Zod-validated; artifacts stay `nosniff` and traces download as attachments.
+- **The token never reaches browser storage:** the office exchanges it once for an HttpOnly
+  cookie. Rotating the token invalidates every session.
+
 ## Planned documents
 
 | Document                       | Phase                                 |

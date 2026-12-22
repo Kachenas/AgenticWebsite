@@ -1,0 +1,223 @@
+import { execFile } from "node:child_process";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { createServer, type Server } from "node:http";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+
+import { FakeProvider } from "@atlas/agent-runtime";
+import { createAgentRegistry } from "@atlas/agents";
+import { createProjectRepository, listStreamEventsAfter, maxEventSequences } from "@atlas/database";
+import {
+  createTestDatabase,
+  resolveTestAdminUrl,
+  type TestDatabase,
+} from "@atlas/database/testing";
+import {
+  DocumentStore,
+  TaskService,
+  WorkflowEngine,
+  createCheckpointer,
+  registerAgents,
+  type Checkpointer,
+} from "@atlas/orchestrator";
+import { LocalFileStorage } from "@atlas/storage";
+import { DockerBrowserRunner } from "@atlas/workspace";
+import type { FastifyInstance } from "fastify";
+import { build, preview, type PreviewServer } from "vite";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { buildApp } from "../src/app.js";
+import { fakeDemoReply } from "../src/planning/providers.js";
+import { WorkflowQueries } from "../src/workflows/queries.js";
+
+/**
+ * Phase 7 end to end: the built office in a real Chromium (QA browser image), against the real
+ * API (PostgreSQL, token auth, realtime) with the offline planning provider. No model calls.
+ */
+
+const run = promisify(execFile);
+const OFFICE_DIR = fileURLToPath(new URL("../../../apps/office/", import.meta.url));
+const FLOW = fileURLToPath(new URL("./e2e/", import.meta.url));
+const TOKEN = "e".repeat(48);
+const PREVIEW_PORT = 4180;
+const OFFICE_ORIGIN = `http://host.docker.internal:${String(PREVIEW_PORT)}`;
+
+let testDb: TestDatabase;
+let storageRoot: string;
+let outDir: string;
+let checkpointer: Checkpointer;
+let engine: WorkflowEngine;
+let app: FastifyInstance;
+let office: PreviewServer;
+let control: Server;
+let controlPort = 0;
+let paused = false;
+
+beforeAll(async () => {
+  testDb = await createTestDatabase(resolveTestAdminUrl());
+  storageRoot = await mkdtemp(path.join(tmpdir(), "atlas-e2e-docs-"));
+  outDir = await mkdtemp(path.join(tmpdir(), "atlas-e2e-out-"));
+  const registry = createAgentRegistry({ provider: "fake", model: "claude-opus-5-5" });
+  const agentIds = await registerAgents(testDb.db, registry);
+  checkpointer = await createCheckpointer(testDb.connectionString);
+  const documents = new DocumentStore(testDb.db, new LocalFileStorage({ rootDir: storageRoot }));
+  const tasks = new TaskService(testDb.db, documents, registry);
+  engine = new WorkflowEngine({
+    db: testDb.db,
+    documents,
+    tasks,
+    checkpointer: checkpointer.saver,
+    provider: new FakeProvider([], {
+      fallback: fakeDemoReply,
+      delayMs: 300,
+      usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+    }),
+    agentId: agentIds.get("project-manager") ?? "",
+    config: {
+      model: "claude-opus-5-5",
+      effort: "high",
+      maxOutputTokens: 32_000,
+      runTimeoutMs: 60_000,
+      projectBudgetUsd: 20,
+    },
+    logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
+  });
+  app = await buildApp({
+    projects: createProjectRepository(testDb.db),
+    readinessChecks: {},
+    workflows: { engine, queries: new WorkflowQueries(testDb.db, documents) },
+    tasks: { service: tasks, registry, agentIds },
+    auth: {
+      mode: "token",
+      accessToken: TOKEN,
+      sessionTtlMs: 3_600_000,
+      allowedOrigins: [OFFICE_ORIGIN],
+      secureCookies: false,
+    },
+    realtime: {
+      source: {
+        maxSequences: () => maxEventSequences(testDb.db),
+        eventsAfter: (stream, after, limit) =>
+          listStreamEventsAfter(testDb.db, stream, after, limit),
+      },
+      options: { intervalMs: 100 },
+    },
+  });
+  await app.listen({ host: "127.0.0.1", port: 0 });
+  const address = app.server.address();
+  const apiPort = typeof address === "object" && address ? address.port : 0;
+
+  // Test control: simulate a connectivity loss during which events are not published.
+  const realtime = app.realtime;
+  if (!realtime) throw new Error("realtime is not enabled");
+  realtime.gateway.io.use((_socket, next) => {
+    next(paused ? new Error("paused") : undefined);
+  });
+  control = createServer((req, res) => {
+    void (async () => {
+      if (req.url === "/pause") {
+        paused = true;
+        await realtime.publisher.stop();
+        for (const socket of realtime.gateway.io.sockets.sockets.values()) socket.conn.close();
+      } else if (req.url === "/resume") {
+        await realtime.publisher.start();
+        paused = false;
+      }
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ paused }));
+    })();
+  });
+  await new Promise<void>((resolve) => control.listen(0, "127.0.0.1", resolve));
+  const controlAddress = control.address();
+  controlPort = typeof controlAddress === "object" && controlAddress ? controlAddress.port : 0;
+
+  // Build the office and serve it with the same proxy the developer setup uses.
+  process.env["ATLAS_API_URL"] = `http://127.0.0.1:${String(apiPort)}`;
+  await build({
+    root: OFFICE_DIR,
+    configFile: path.join(OFFICE_DIR, "vite.config.ts"),
+    logLevel: "warn",
+  });
+  office = await preview({
+    root: OFFICE_DIR,
+    configFile: path.join(OFFICE_DIR, "vite.config.ts"),
+    logLevel: "warn",
+    preview: {
+      port: PREVIEW_PORT,
+      strictPort: true,
+      host: "127.0.0.1",
+      allowedHosts: ["host.docker.internal"],
+    },
+  });
+  await new DockerBrowserRunner().ensureImage();
+});
+
+afterAll(async () => {
+  await office.close();
+  await new Promise<void>((resolve) => {
+    control.close(() => {
+      resolve();
+    });
+  });
+  await engine.shutdown();
+  await app.close();
+  await checkpointer.close();
+  await testDb.destroy();
+  await rm(storageRoot, { recursive: true, force: true });
+  // ATLAS_E2E_KEEP=1 keeps the screenshots for inspection.
+  if (process.env["ATLAS_E2E_KEEP"] === "1") process.stdout.write(`e2e screenshots: ${outDir}\n`);
+  else await rm(outDir, { recursive: true, force: true });
+});
+
+describe("Atlas Office in a real browser", () => {
+  it("runs the first project flow, stays live, and recovers after reconnecting", async () => {
+    const image = new DockerBrowserRunner().image;
+    let stdout: string;
+    try {
+      ({ stdout } = await run(
+        "docker",
+        [
+          "run",
+          "--rm",
+          "--user",
+          "pwuser",
+          "--mount",
+          `type=bind,source=${FLOW},target=/e2e,readonly`,
+          "--mount",
+          `type=bind,source=${outDir},target=/out`,
+          "--env",
+          `BASE_URL=${OFFICE_ORIGIN}`,
+          "--env",
+          `CONTROL_URL=http://host.docker.internal:${String(controlPort)}`,
+          "--env",
+          `TOKEN=${TOKEN}`,
+          image,
+          "node",
+          "/e2e/office-flow.mjs",
+        ],
+        { timeout: 240_000, maxBuffer: 4 * 1024 * 1024 },
+      ));
+    } catch (error) {
+      stdout = (error as { stdout?: string }).stdout ?? "";
+    }
+    const result = JSON.parse(stdout || "{}") as { ok?: boolean; steps?: string[]; error?: string };
+    expect(result.error ?? null).toBeNull();
+    expect(result.steps).toEqual([
+      "signed in; live connection online",
+      "project created; brief submitted",
+      "clarifications answered",
+      "plan approved; tasks shown",
+      "task statuses match the API",
+      "live update without reload",
+      "recovered after reconnect by re-fetching state",
+      "activity timeline",
+      "approval inbox and agent directory",
+      "anonymous approval decision refused (401)",
+      "signed out",
+    ]);
+    expect(await readdir(outDir)).toEqual(
+      expect.arrayContaining(["plan-review.png", "activity.png"]),
+    );
+  });
+});

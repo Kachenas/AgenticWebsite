@@ -4,21 +4,21 @@ import {
   projectIdParamsSchema,
 } from "@atlas/contracts";
 import type { Actor, ProjectRepository } from "@atlas/database";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 
 import { notFound, parseOrThrow } from "../errors.js";
 
 export interface ProjectRouteOptions {
   projects: ProjectRepository;
   /** Resolves the acting principal. Single-user local mode until the authentication ADR. */
-  resolveActor: () => Actor;
+  resolveActor: (request: FastifyRequest) => Actor;
 }
 
 export function registerProjectRoutes(app: FastifyInstance, options: ProjectRouteOptions): void {
   app.post("/projects", async (request, reply) => {
     const input = parseOrThrow(createProjectInputSchema, request.body, "body");
     const project = await options.projects.create(input, {
-      actor: options.resolveActor(),
+      actor: options.resolveActor(request),
       correlationId: request.correlationId,
     });
     request.log.info({ projectId: project.id }, "project created");

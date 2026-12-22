@@ -15,9 +15,21 @@ import {
   type WorkflowEngine,
   type WorkspaceService,
 } from "@atlas/orchestrator";
-import Fastify, { type FastifyInstance, type FastifyServerOptions } from "fastify";
+import Fastify, {
+  type FastifyInstance,
+  type FastifyRequest,
+  type FastifyServerOptions,
+} from "fastify";
 
+import { registerAuth, type AuthConfig } from "./auth.js";
 import { HttpError } from "./errors.js";
+import { RealtimeGateway } from "./realtime/gateway.js";
+import {
+  EventPublisher,
+  type PublisherOptions,
+  type PublisherSource,
+} from "./realtime/publisher.js";
+import { registerOfficeRoutes } from "./routes/office.js";
 import type { ReadinessCheck } from "./readiness.js";
 import { registerExecutionRoutes } from "./routes/execution.js";
 import { registerHealthRoutes } from "./routes/health.js";
@@ -28,14 +40,20 @@ import { registerWorkflowRoutes } from "./routes/workflows.js";
 import type { WorkflowQueries } from "./workflows/queries.js";
 
 declare module "fastify" {
+  interface FastifyInstance {
+    /** Present when realtime is enabled (ADR-012). */
+    realtime?: { gateway: RealtimeGateway; publisher: EventPublisher };
+  }
   interface FastifyRequest {
     /** Caller-supplied `x-correlation-id` when valid, otherwise the request id. */
     correlationId: string;
   }
 }
 
-/** Single local user until the authentication ADR; see ADR-004 §3. */
-export const LOCAL_USER_ACTOR: Actor = { type: "user", id: "local-user" };
+/** Audit actor for an authenticated request (ADR-011). */
+export function actorFor(request: FastifyRequest): Actor {
+  return { type: "user", id: request.user?.id ?? "anonymous" };
+}
 
 const CORRELATION_ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
 export const BODY_LIMIT_BYTES = 256 * 1024;
@@ -43,7 +61,10 @@ export const BODY_LIMIT_BYTES = 256 * 1024;
 export interface AppDependencies {
   projects: ProjectRepository;
   readinessChecks: Readonly<Record<string, ReadinessCheck>>;
-  resolveActor?: () => Actor;
+  /** Authentication (ADR-011). Required: the server uses `token`; tests may use `disabled`. */
+  auth: AuthConfig;
+  /** Realtime notifications (ADR-012); the gateway is attached when provided. */
+  realtime?: { source: PublisherSource; options?: PublisherOptions };
   /** Planning workflows (Phase 3); routes are registered only when provided. */
   workflows?: { engine: WorkflowEngine; queries: WorkflowQueries };
   /** Tasks and the agent registry (Phase 4); routes are registered only when provided. */
@@ -125,6 +146,8 @@ export async function buildApp(
     void reply.header("x-correlation-id", request.correlationId);
   });
 
+  const authenticator = await registerAuth(app, deps.auth);
+
   app.setErrorHandler((error: unknown, request, reply) => {
     if (error instanceof TaskCommandError) {
       const status = { not_found: 404, conflict: 409, validation_error: 400 }[error.code];
@@ -190,7 +213,7 @@ export async function buildApp(
       ? {}
       : { readinessTimeoutMs: options.readinessTimeoutMs }),
   });
-  const resolveActor = deps.resolveActor ?? (() => LOCAL_USER_ACTOR);
+  const resolveActor = actorFor;
   registerProjectRoutes(app, { projects: deps.projects, resolveActor });
   if (deps.tasks) {
     registerTaskRoutes(app, {
@@ -203,6 +226,11 @@ export async function buildApp(
   }
   if (deps.workflows) {
     registerWorkflowRoutes(app, { ...deps.workflows, projects: deps.projects, resolveActor });
+    registerOfficeRoutes(app, {
+      queries: deps.workflows.queries,
+      projects: deps.projects,
+      ...(deps.execution?.qa ? { qa: deps.execution.qa } : {}),
+    });
   }
   if (deps.execution) {
     registerExecutionRoutes(app, { ...deps.execution, projects: deps.projects, resolveActor });
@@ -214,6 +242,32 @@ export async function buildApp(
         resolveActor,
       });
     }
+  }
+
+  if (deps.realtime) {
+    const allowedOrigins = deps.auth.mode === "token" ? deps.auth.allowedOrigins : [];
+    const gateway = new RealtimeGateway(app, authenticator, { allowedOrigins });
+    const publisher = new EventPublisher(
+      deps.realtime.source,
+      (event) => {
+        gateway.publish(event);
+      },
+      () => {
+        gateway.resync();
+      },
+      {
+        onError: (error) => {
+          app.log.warn({ err: error }, "event publisher poll failed");
+        },
+        ...deps.realtime.options,
+      },
+    );
+    app.addHook("onReady", () => publisher.start());
+    app.addHook("onClose", async () => {
+      await publisher.stop();
+      await gateway.close();
+    });
+    app.decorate("realtime", { gateway, publisher });
   }
 
   await app.ready();

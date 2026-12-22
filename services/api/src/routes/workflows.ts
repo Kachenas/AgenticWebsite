@@ -15,6 +15,7 @@ import type { Actor, ProjectRepository } from "@atlas/database";
 import type { WorkflowEngine } from "@atlas/orchestrator";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 
+import { requireRole } from "../auth.js";
 import { notFound, parseOrThrow } from "../errors.js";
 import type { WorkflowQueries } from "../workflows/queries.js";
 
@@ -22,7 +23,7 @@ export interface WorkflowRouteOptions {
   engine: WorkflowEngine;
   queries: WorkflowQueries;
   projects: ProjectRepository;
-  resolveActor: () => Actor;
+  resolveActor: (request: FastifyRequest) => Actor;
 }
 
 /**
@@ -32,7 +33,7 @@ export interface WorkflowRouteOptions {
 export function registerWorkflowRoutes(app: FastifyInstance, options: WorkflowRouteOptions): void {
   const { engine, queries, projects } = options;
   const context = (request: FastifyRequest) => ({
-    actor: options.resolveActor(),
+    actor: options.resolveActor(request),
     correlationId: request.correlationId,
   });
   const requireProject = async (projectId: string) => {
@@ -114,6 +115,8 @@ export function registerWorkflowRoutes(app: FastifyInstance, options: WorkflowRo
   });
 
   app.post("/approvals/:approvalId/decision", async (request, reply) => {
+    // Server-side authorization: only the authenticated owner may decide (ADR-011).
+    requireRole(request, "owner");
     const { approvalId } = parseOrThrow(approvalIdParamsSchema, request.params, "params");
     const { decision, comment } = parseOrThrow(approvalDecisionInputSchema, request.body, "body");
     const workflow = await engine.decide(approvalId, decision, comment ?? null, context(request));

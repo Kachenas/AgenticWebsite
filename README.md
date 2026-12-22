@@ -39,7 +39,16 @@ cp .env.example .env    # local only; never commit .env
 pnpm infra:up           # start PostgreSQL (127.0.0.1:5442) and Redis (127.0.0.1:6379)
 pnpm db:migrate         # apply database migrations
 pnpm dev:api            # API on http://127.0.0.1:3000 (watch mode)
+pnpm dev:office         # Office on http://127.0.0.1:5173 (proxies /api and /socket.io)
 ```
+
+### Signing in (ADR-011)
+
+The API requires `ATLAS_ACCESS_TOKEN` (32+ characters) in `.env`; generate one with
+`openssl rand -base64 36`. Open the office and sign in with it: it is exchanged for an HttpOnly
+session cookie and never stored in the browser. Scripts can send it as
+`Authorization: Bearer <token>`. Every endpoint except `/health`, `/ready`, and `/auth/session`
+requires authentication.
 
 ### Model provider
 
@@ -84,28 +93,30 @@ curl http://127.0.0.1:3000/projects
 
 ## Commands
 
-| Command                        | What it does                                                  |
-| ------------------------------ | ------------------------------------------------------------- |
-| `pnpm build`                   | Build all workspaces (Turborepo, dependency-ordered)          |
-| `pnpm typecheck`               | Strict TypeScript check of every workspace                    |
-| `pnpm lint`                    | Type-aware ESLint across workspaces                           |
-| `pnpm test`                    | Vitest unit tests (no infrastructure needed)                  |
-| `pnpm test:integration`        | Integration tests against PostgreSQL/Redis (`infra:up` first) |
-| `pnpm format`                  | Format with Prettier                                          |
-| `pnpm format:check`            | Verify formatting                                             |
-| `pnpm check`                   | typecheck + lint + test + format check (pre-commit gate)      |
-| `pnpm clean`                   | Remove build output                                           |
-| `pnpm infra:up` / `infra:down` | Start/stop PostgreSQL and Redis (data kept in named volumes)  |
-| `pnpm db:generate`             | Generate a SQL migration after editing the Drizzle schema     |
-| `pnpm db:migrate`              | Apply pending migrations to `DATABASE_URL`                    |
-| `pnpm dev:api`                 | Run the API with reload                                       |
+| Command                        | What it does                                                         |
+| ------------------------------ | -------------------------------------------------------------------- |
+| `pnpm build`                   | Build all workspaces (Turborepo, dependency-ordered)                 |
+| `pnpm typecheck`               | Strict TypeScript check of every workspace                           |
+| `pnpm lint`                    | Type-aware ESLint across workspaces                                  |
+| `pnpm test`                    | Vitest unit tests (no infrastructure needed)                         |
+| `pnpm test:integration`        | Integration tests against PostgreSQL/Redis (`infra:up` first)        |
+| `pnpm test:e2e`                | Office in a real browser against the API (builds the office; Docker) |
+| `pnpm format`                  | Format with Prettier                                                 |
+| `pnpm format:check`            | Verify formatting                                                    |
+| `pnpm check`                   | typecheck + lint + test + format check (pre-commit gate)             |
+| `pnpm clean`                   | Remove build output                                                  |
+| `pnpm infra:up` / `infra:down` | Start/stop PostgreSQL and Redis (data kept in named volumes)         |
+| `pnpm db:generate`             | Generate a SQL migration after editing the Drizzle schema            |
+| `pnpm db:migrate`              | Apply pending migrations to `DATABASE_URL`                           |
+| `pnpm dev:api`                 | Run the API with reload                                              |
 
 Run a command in one workspace: `pnpm --filter @atlas/contracts test`.
 
 ## Repository layout
 
 ```text
-apps/          # Vue 3 office app (Phase 7)
+apps/
+  office/      # @atlas/office — Vue 3 dashboard (projects, tasks, approvals, agents, activity)
 services/
   api/           # @atlas/api — Fastify HTTP API and in-process planning runs
   agent-runtime/ # @atlas/agent-runtime — model and coding-runtime adapters (Anthropic, Agent SDK, fake)
@@ -129,52 +140,58 @@ New packages are added only when they have a real consumer (ARCHITECTURE.md §3)
 
 ## API
 
-| Method | Path                                           | Description                                                                   |
-| ------ | ---------------------------------------------- | ----------------------------------------------------------------------------- |
-| GET    | `/health`                                      | Liveness; does not check dependencies                                         |
-| GET    | `/ready`                                       | Readiness of PostgreSQL and Redis (503 if down)                               |
-| POST   | `/projects`                                    | Create a project `{ name, description? }` → 201                               |
-| GET    | `/projects?limit=50`                           | List projects, newest first (limit 1–100)                                     |
-| GET    | `/projects/:projectId`                         | Get one project (404 if unknown)                                              |
-| POST   | `/projects/:projectId/workflows`               | Start a planning workflow `{ brief }` → 202                                   |
-| GET    | `/projects/:projectId/workflows`               | Workflow history, newest first                                                |
-| GET    | `/workflows/:workflowId`                       | Status, phase, `pendingAction`, summary ids, outcome                          |
-| GET    | `/workflows/:workflowId/events`                | Timeline (started, phase changes, waiting, decisions, …)                      |
-| POST   | `/workflows/:workflowId/clarifications`        | Answer questions `{ answers: [{ questionId, answer }] }` → 202                |
-| POST   | `/workflows/:workflowId/retry`                 | Retry after a failed agent step → 202                                         |
-| POST   | `/workflows/:workflowId/pause`                 | Pause at the next step boundary                                               |
-| POST   | `/workflows/:workflowId/resume`                | Resume a paused workflow → 202                                                |
-| POST   | `/workflows/:workflowId/cancel`                | Cancel (closes any pending approval)                                          |
-| GET    | `/projects/:projectId/approvals?status=`       | Approval inbox                                                                |
-| GET    | `/approvals/:approvalId`                       | One approval                                                                  |
-| POST   | `/approvals/:approvalId/decision`              | `{ decision: approve \| reject \| request_revision, comment? }` → 202         |
-| GET    | `/projects/:projectId/tasks?status=`           | Tasks with owner, dependencies, criteria, evidence                            |
-| GET    | `/tasks/:taskId`                               | One task                                                                      |
-| GET    | `/tasks/:taskId/events`                        | Task history (created, assigned, status changes, dependency edits)            |
-| POST   | `/tasks/:taskId/transition`                    | `{ to, reason?, evidence? }`; completing needs a passing result per criterion |
-| PUT    | `/tasks/:taskId/assignment`                    | `{ agentKey }` reassign the owner                                             |
-| POST   | `/tasks/:taskId/dependencies`                  | `{ dependsOnTaskId }`; cycles are rejected (400)                              |
-| DELETE | `/tasks/:taskId/dependencies/:dependsOnTaskId` | Remove a dependency                                                           |
-| GET    | `/tasks/:taskId/handoff`                       | The structured handoff the owner would receive                                |
-| GET    | `/agents` · `/agents/:agentKey`                | Agent registry (definitions, tools, limits; no prompts)                       |
-| GET    | `/projects/:projectId/agent-runs`              | Agent run history (status, usage, errors)                                     |
-| GET    | `/agent-runs/:runId`                           | One agent run                                                                 |
-| GET    | `/projects/:projectId/documents?type=`         | Document metadata (brief, questions, answers, requirements, plan)             |
-| GET    | `/documents/:documentId`                       | Document metadata and JSON content                                            |
-| POST   | `/projects/:projectId/workspaces`              | Create (or return) the project workspace and start its container → 201        |
-| GET    | `/projects/:projectId/workspaces`              | Workspace history                                                             |
-| GET    | `/workspaces/:workspaceId`                     | Workspace with live container state and disk usage                            |
-| POST   | `/workspaces/:workspaceId/destroy`             | Remove the container (files are kept); 409 while a run uses it                |
-| POST   | `/tasks/:taskId/execute`                       | Run the Full-stack Developer on a `ready` task → 202 `{ agentRunId }`         |
-| POST   | `/agent-runs/:runId/cancel`                    | Cancel a developer run; uncommitted work stays on the task branch             |
-| GET    | `/agent-runs/:runId/tool-calls`                | Every tool call of a run (allowed or denied), with redacted summaries         |
-| POST   | `/tasks/:taskId/qa`                            | Verify a task in review `{ autoFix?, replan?, preview? }` → 202               |
-| GET    | `/tasks/:taskId/defects` · `/defects/:id`      | Defects with reproduction steps, expected/actual, and evidence                |
-| GET    | `/projects/:projectId/defects?status=`         | All defects of a project                                                      |
-| GET    | `/tasks/:taskId/qa-loops` · `/qa-loops/:id`    | Feedback-loop state, counts, and escalation reason                            |
-| POST   | `/qa-loops/:qaLoopId/cancel`                   | Stop an automatic QA → fix → re-verify loop                                   |
-| GET    | `/tasks/:taskId/artifacts` · `/artifacts/:id`  | QA evidence metadata (screenshots, traces)                                    |
-| GET    | `/artifacts/:artifactId/content`               | Evidence bytes (PNG inline; traces as downloads)                              |
+| Method | Path                                           | Description                                                                      |
+| ------ | ---------------------------------------------- | -------------------------------------------------------------------------------- |
+| POST   | `/auth/session`                                | Sign in `{ token }` → session cookie · `GET` current session · `DELETE` sign out |
+| GET    | `/health`                                      | Liveness; does not check dependencies                                            |
+| GET    | `/ready`                                       | Readiness of PostgreSQL and Redis (503 if down)                                  |
+| POST   | `/projects`                                    | Create a project `{ name, description? }` → 201                                  |
+| GET    | `/projects?limit=50`                           | List projects, newest first (limit 1–100)                                        |
+| GET    | `/projects/:projectId`                         | Get one project (404 if unknown)                                                 |
+| POST   | `/projects/:projectId/workflows`               | Start a planning workflow `{ brief }` → 202                                      |
+| GET    | `/projects/:projectId/workflows`               | Workflow history, newest first                                                   |
+| GET    | `/workflows/:workflowId`                       | Status, phase, `pendingAction`, summary ids, outcome                             |
+| GET    | `/workflows/:workflowId/events`                | Timeline (started, phase changes, waiting, decisions, …)                         |
+| POST   | `/workflows/:workflowId/clarifications`        | Answer questions `{ answers: [{ questionId, answer }] }` → 202                   |
+| POST   | `/workflows/:workflowId/retry`                 | Retry after a failed agent step → 202                                            |
+| POST   | `/workflows/:workflowId/pause`                 | Pause at the next step boundary                                                  |
+| POST   | `/workflows/:workflowId/resume`                | Resume a paused workflow → 202                                                   |
+| POST   | `/workflows/:workflowId/cancel`                | Cancel (closes any pending approval)                                             |
+| GET    | `/projects/:projectId/approvals?status=`       | Approval inbox                                                                   |
+| GET    | `/approvals/:approvalId`                       | One approval                                                                     |
+| POST   | `/approvals/:approvalId/decision`              | `{ decision: approve \| reject \| request_revision, comment? }` → 202            |
+| GET    | `/projects/:projectId/tasks?status=`           | Tasks with owner, dependencies, criteria, evidence                               |
+| GET    | `/tasks/:taskId`                               | One task                                                                         |
+| GET    | `/tasks/:taskId/events`                        | Task history (created, assigned, status changes, dependency edits)               |
+| POST   | `/tasks/:taskId/transition`                    | `{ to, reason?, evidence? }`; completing needs a passing result per criterion    |
+| PUT    | `/tasks/:taskId/assignment`                    | `{ agentKey }` reassign the owner                                                |
+| POST   | `/tasks/:taskId/dependencies`                  | `{ dependsOnTaskId }`; cycles are rejected (400)                                 |
+| DELETE | `/tasks/:taskId/dependencies/:dependsOnTaskId` | Remove a dependency                                                              |
+| GET    | `/tasks/:taskId/handoff`                       | The structured handoff the owner would receive                                   |
+| GET    | `/agents` · `/agents/:agentKey`                | Agent registry (definitions, tools, limits; no prompts)                          |
+| GET    | `/projects/:projectId/agent-runs`              | Agent run history (status, usage, errors)                                        |
+| GET    | `/agent-runs/:runId`                           | One agent run                                                                    |
+| GET    | `/projects/:projectId/documents?type=`         | Document metadata (brief, questions, answers, requirements, plan)                |
+| GET    | `/documents/:documentId`                       | Document metadata and JSON content                                               |
+| POST   | `/projects/:projectId/workspaces`              | Create (or return) the project workspace and start its container → 201           |
+| GET    | `/projects/:projectId/workspaces`              | Workspace history                                                                |
+| GET    | `/workspaces/:workspaceId`                     | Workspace with live container state and disk usage                               |
+| POST   | `/workspaces/:workspaceId/destroy`             | Remove the container (files are kept); 409 while a run uses it                   |
+| POST   | `/tasks/:taskId/execute`                       | Run the Full-stack Developer on a `ready` task → 202 `{ agentRunId }`            |
+| POST   | `/agent-runs/:runId/cancel`                    | Cancel a developer run; uncommitted work stays on the task branch                |
+| GET    | `/agent-runs/:runId/tool-calls`                | Every tool call of a run (allowed or denied), with redacted summaries            |
+| POST   | `/tasks/:taskId/qa`                            | Verify a task in review `{ autoFix?, replan?, preview? }` → 202                  |
+| GET    | `/tasks/:taskId/defects` · `/defects/:id`      | Defects with reproduction steps, expected/actual, and evidence                   |
+| GET    | `/projects/:projectId/defects?status=`         | All defects of a project                                                         |
+| GET    | `/tasks/:taskId/qa-loops` · `/qa-loops/:id`    | Feedback-loop state, counts, and escalation reason                               |
+| POST   | `/qa-loops/:qaLoopId/cancel`                   | Stop an automatic QA → fix → re-verify loop                                      |
+| GET    | `/tasks/:taskId/artifacts` · `/artifacts/:id`  | QA evidence metadata (screenshots, traces)                                       |
+| GET    | `/artifacts/:artifactId/content`               | Evidence bytes (PNG inline; traces as downloads)                                 |
+| GET    | `/approvals?status=`                           | Approval inbox across projects                                                   |
+| GET    | `/agents/:agentKey/runs`                       | An agent's recent runs (its live status)                                         |
+| GET    | `/projects/:projectId/events`                  | Project timeline (workflow, task, and agent events), newest first                |
+| GET    | `/projects/:projectId/artifacts`               | All QA evidence of a project                                                     |
+| WS     | `/socket.io`                                   | Realtime notifications (`atlas:event`, `atlas:resync`); same authentication      |
 
 **Flow:** a workflow is `running` while an agent works and `waiting` when it needs you;
 `pendingAction.type` says what for: `clarification` (answer the questions document), `approval`
@@ -190,7 +207,7 @@ Errors share one shape: `{ "error": { "code", "message", "requestId", "issues?" 
 
 | Service    | Port | Notes                                 |
 | ---------- | ---- | ------------------------------------- |
-| Vue office | 5173 | Phase 7                               |
+| Vue office | 5173 | Phase 7, `pnpm dev:office`            |
 | API        | 3000 | Phase 1–2                             |
 | PostgreSQL | 5442 | Phase 1, bound to 127.0.0.1 (ADR-003) |
 | Redis      | 6379 | Phase 1, bound to 127.0.0.1           |

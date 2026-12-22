@@ -15,6 +15,7 @@
     "db:generate": "turbo run db:generate --filter=@atlas/database",
     "db:migrate": "turbo run db:migrate --filter=@atlas/database",
     "dev:api": "turbo run dev --filter=@atlas/api",
+    "dev:office": "turbo run dev --filter=@atlas/office",
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
     "lint": "turbo run lint",
@@ -23,7 +24,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "clean": "turbo run clean",
-    "test:integration": "turbo run test:integration --continue"
+    "test:integration": "turbo run test:integration --continue",
+    "test:e2e": "turbo run build --filter=@atlas/office && turbo run test:e2e --filter=@atlas/api"
   },
   "devDependencies": {
     "prettier": "^3.10.3",

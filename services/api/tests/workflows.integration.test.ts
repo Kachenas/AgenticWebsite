@@ -1,4 +1,5 @@
 import { mkdtemp, rm } from "node:fs/promises";
+import { OWNER } from "../src/auth.js";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -71,6 +72,7 @@ async function setup(replies: FakeReply[]) {
     logger: silent,
   });
   const app = await buildApp({
+    auth: { mode: "disabled", user: OWNER },
     projects: createProjectRepository(testDb.db),
     readinessChecks: {},
     workflows: { engine, queries: new WorkflowQueries(testDb.db, documents) },
@@ -197,7 +199,7 @@ describe("planning workflow over HTTP", () => {
     expect(events.at(-1)?.eventType).toBe("workflow.completed");
     expect(events.find((e) => e.eventType === "approval.approved")?.actor).toEqual({
       type: "user",
-      id: "local-user",
+      id: "owner",
     });
 
     const runs = (await app.inject({ method: "GET", url: `/projects/${projectId}/agent-runs` }))

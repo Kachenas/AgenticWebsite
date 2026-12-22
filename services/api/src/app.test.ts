@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 
+import { OWNER } from "./auth.js";
 import { apiErrorSchema, projectSchema, readinessSchema, type Project } from "@atlas/contracts";
 import type { MutationContext, ProjectRepository } from "@atlas/database";
 import type { FastifyInstance } from "fastify";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { BODY_LIMIT_BYTES, buildApp, LOCAL_USER_ACTOR, type AppDependencies } from "./app.js";
+import { BODY_LIMIT_BYTES, buildApp, type AppDependencies } from "./app.js";
 
 /** In-memory repository fake that records mutation context. */
 function fakeProjects(): ProjectRepository & { contexts: MutationContext[]; items: Project[] } {
@@ -45,7 +46,12 @@ let app: FastifyInstance | undefined;
 async function setup(overrides: Partial<AppDependencies> = {}, readinessTimeoutMs?: number) {
   const projects = fakeProjects();
   app = await buildApp(
-    { projects, readinessChecks: { postgres: up, redis: up }, ...overrides },
+    {
+      projects,
+      readinessChecks: { postgres: up, redis: up },
+      auth: { mode: "disabled", user: OWNER },
+      ...overrides,
+    },
     readinessTimeoutMs === undefined ? {} : { readinessTimeoutMs },
   );
   return { app, projects };
@@ -106,7 +112,7 @@ describe("POST /projects", () => {
     expect(res.statusCode).toBe(201);
     const project = projectSchema.parse(res.json());
     expect(res.headers.location).toBe(`/projects/${project.id}`);
-    expect(projects.contexts[0]?.actor).toEqual(LOCAL_USER_ACTOR);
+    expect(projects.contexts[0]?.actor).toEqual({ type: "user", id: "owner" });
   });
 
   it("passes a valid caller correlation id through to the repository and response", async () => {

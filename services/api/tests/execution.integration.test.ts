@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { OWNER } from "../src/auth.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -148,6 +149,7 @@ beforeAll(async () => {
     logger: silent,
   });
   app = await buildApp({
+    auth: { mode: "disabled", user: OWNER },
     projects: createProjectRepository(testDb.db),
     readinessChecks: {},
     workflows: { engine, queries: new WorkflowQueries(testDb.db, documents) },

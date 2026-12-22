@@ -195,3 +195,19 @@ export async function listStepAttempts(
     )
     .orderBy(desc(agentRuns.attempt));
 }
+
+/** Most recent runs of one agent across projects. */
+export async function listAgentRunsForAgent(
+  executor: DbExecutor,
+  agentKey: string,
+  limit: number,
+): Promise<AgentRunRecord[]> {
+  const rows = await executor
+    .select(selectWithKey)
+    .from(agentRuns)
+    .innerJoin(agents, eq(agents.id, agentRuns.agentId))
+    .where(eq(agents.key, agentKey))
+    .orderBy(desc(agentRuns.createdAt), desc(agentRuns.id))
+    .limit(limit);
+  return rows.map((row) => ({ ...row.run, agentKey: row.agentKey }));
+}

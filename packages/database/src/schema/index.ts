@@ -352,9 +352,12 @@ export const agentEvents = pgTable(
     payload: jsonb("payload").$type<JsonObject>().notNull().default({}),
     occurredAt: timestamptz("occurred_at").notNull(),
     recordedAt: timestamptz("recorded_at").notNull().defaultNow(),
+    /** Monotonic order for the realtime publisher (ADR-012). */
+    sequence: integer("sequence").generatedAlwaysAsIdentity(),
   },
   (t) => [
     index("agent_events_project_occurred_idx").on(t.projectId, t.occurredAt),
+    index("agent_events_sequence_idx").on(t.sequence),
     index("agent_events_agent_run_idx").on(t.agentRunId),
   ],
 );
@@ -438,6 +441,7 @@ export const workflowEvents = pgTable(
   },
   (t) => [
     index("workflow_events_workflow_sequence_idx").on(t.workflowRunId, t.sequence),
+    index("workflow_events_sequence_idx").on(t.sequence),
     index("workflow_events_project_occurred_idx").on(t.projectId, t.occurredAt),
     check("workflow_events_type_check", inList(t.eventType, WORKFLOW_EVENT_TYPES)),
     check("workflow_events_actor_type_check", inList(t.actorType, ACTOR_TYPES)),
@@ -484,6 +488,7 @@ export const taskEvents = pgTable(
   },
   (t) => [
     index("task_events_task_sequence_idx").on(t.taskId, t.sequence),
+    index("task_events_sequence_idx").on(t.sequence),
     index("task_events_project_occurred_idx").on(t.projectId, t.occurredAt),
     check("task_events_type_check", inList(t.eventType, TASK_EVENT_TYPES)),
     check("task_events_actor_type_check", inList(t.actorType, ACTOR_TYPES)),

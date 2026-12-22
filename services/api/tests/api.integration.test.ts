@@ -1,4 +1,5 @@
 import { apiErrorSchema, projectSchema, readinessSchema } from "@atlas/contracts";
+import { OWNER } from "../src/auth.js";
 import { createProjectRepository, listAuditForTarget } from "@atlas/database";
 import {
   createTestDatabase,
@@ -28,6 +29,7 @@ beforeAll(async () => {
   await redis.connect();
 
   app = await buildApp({
+    auth: { mode: "disabled", user: OWNER },
     projects: createProjectRepository(testDb.db),
     readinessChecks: {
       postgres: () => testDb.ping(),
@@ -81,7 +83,7 @@ describe("API against real PostgreSQL and Redis", () => {
     expect(audit).toHaveLength(1);
     expect(audit[0]).toMatchObject({
       action: "project.created",
-      actor: { type: "user", id: "local-user" },
+      actor: { type: "user", id: "owner" },
       correlationId: "it-create-1",
     });
   });
@@ -98,6 +100,7 @@ describe("API against real PostgreSQL and Redis", () => {
   it("reports not ready when PostgreSQL is unreachable", async () => {
     const broken = await buildApp(
       {
+        auth: { mode: "disabled", user: OWNER },
         projects: createProjectRepository(testDb.db),
         readinessChecks: {
           postgres: async () => {

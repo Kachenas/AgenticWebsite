@@ -17,14 +17,14 @@ export interface QaRouteOptions {
   qa: QaService;
   tasks: TaskService;
   projects: ProjectRepository;
-  resolveActor: () => Actor;
+  resolveActor: (request: FastifyRequest) => Actor;
 }
 
 /** QA verification, defects, the feedback loop, and evidence artifacts (Phase 6, ADR-010). */
 export function registerQaRoutes(app: FastifyInstance, options: QaRouteOptions): void {
   const { qa, tasks, projects } = options;
   const context = (request: FastifyRequest) => ({
-    actor: options.resolveActor(),
+    actor: options.resolveActor(request),
     correlationId: request.correlationId,
   });
   const requireTask = async (taskId: string) => {

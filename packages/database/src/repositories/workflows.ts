@@ -210,6 +210,20 @@ export async function getApproval(executor: DbExecutor, id: string): Promise<App
   return row ?? null;
 }
 
+/** Approvals across all projects, newest first (the office approval inbox). */
+export async function listAllApprovals(
+  executor: DbExecutor,
+  status: ApprovalStatus | undefined,
+  limit: number,
+): Promise<ApprovalRow[]> {
+  return executor
+    .select()
+    .from(approvals)
+    .where(status ? eq(approvals.status, status) : undefined)
+    .orderBy(desc(approvals.createdAt))
+    .limit(limit);
+}
+
 export async function listApprovals(
   executor: DbExecutor,
   projectId: string,

@@ -28,6 +28,7 @@ export {
   getAgentRun,
   getAgentRunsByIds,
   latestAgentRun,
+  listAgentRunsForAgent,
   listAgentRunsForProject,
   transitionAgentRun,
   type AgentRunRecord,
@@ -64,6 +65,7 @@ export {
   getApproval,
   getPendingApprovalForWorkflow,
   getWorkflowRun,
+  listAllApprovals,
   listApprovals,
   listWorkflowEvents,
   listWorkflowRuns,
@@ -140,3 +142,8 @@ export {
   type QaLoopPatch,
   type QaLoopRow,
 } from "./repositories/qa.js";
+export {
+  listProjectEvents,
+  listStreamEventsAfter,
+  maxEventSequences,
+} from "./repositories/events.js";

@@ -3,6 +3,9 @@ import { z } from "zod";
 /** Stable, machine-readable API error codes. */
 export const API_ERROR_CODES = [
   "validation_error",
+  "unauthorized",
+  "forbidden",
+  "rate_limited",
   "not_found",
   "conflict",
   "budget_exceeded",
