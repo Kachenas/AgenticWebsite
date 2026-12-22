@@ -4,10 +4,10 @@ A local-first, agentic website-development system: **Atlas Engine** (projects, w
 tools, isolated workspaces, events, approvals) and **Atlas Office** (management dashboard and a
 3D office that visualizes real agent state).
 
-> **Current phase:** 9 — Observability, budgets, and evaluations (implemented, ADR-014
-> proposed). Phases 0–8 are complete: planning with the Project Manager, tasks and specialist
-> agents, isolated developer workspaces, independent QA with a bounded fix loop, the realtime
-> office dashboard, and the 3D office. The Project Manager, Developer, and QA agents execute;
+> **Current phase:** 10 — Website factory and templates (next). Phases 0–9 are complete:
+> planning with the Project Manager, tasks and specialist agents, isolated developer workspaces,
+> independent QA with a bounded fix loop, the realtime office dashboard, the 3D office, and
+> observability with budgets and agent evaluations. The Project Manager, Developer, and QA agents execute;
 > the other roles are registered.
 
 ## Source-of-truth documents

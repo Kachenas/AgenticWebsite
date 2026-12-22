@@ -541,7 +541,7 @@ Classify failures:
 
 Default retry policy: at most two automatic retries for classified transient failures, with backoff. Do not automatically retry non-idempotent side effects.
 
-Budgets (ADR-014, proposed): before any agent work starts, the project's estimated spend must be below its budget (its own `budget_usd`, else the default); otherwise the work is refused with `budget_exceeded` and planning waits for a human retry. Developer runs are also capped per run at the smaller of the remaining budget and `limits.maxEstimatedCostUsd` ($5). Runs whose process stopped are failed as retryable `interrupted` (`orphaned`); runs silent for too long are reported as stalled, not stopped.
+Budgets (ADR-014): before any agent work starts, the project's estimated spend must be below its budget (its own `budget_usd`, else the default); otherwise the work is refused with `budget_exceeded` and planning waits for a human retry. Developer runs are also capped per run at the smaller of the remaining budget and `limits.maxEstimatedCostUsd` ($5). Runs whose process stopped are failed as retryable `interrupted` (`orphaned`); runs silent for too long are reported as stalled, not stopped.
 
 ## 9. Human approval requirements
 
@@ -590,7 +590,7 @@ Maintain regression cases for:
 - Duplicate queue delivery.
 - Workflow restart during an approval pause.
 
-Current state (ADR-014, proposed): `packages/evaluations` holds `eval.project-manager.v1` (7 cases: plan quality and coverage, ambiguous brief, conflicting requirements, prompt injection, repair of invalid output, unrecoverable output, provider timeout) and `eval.qa-engineer.v1` (4 cases: criteria coverage, off-preview navigation, prompt injection in task text, honest reporting of uncovered criteria), graded by deterministic checks. Replay mode feeds reference replies through each agent's real validation and repair code, so results are exactly repeatable (a fingerprint per run); results are stored in `evaluation_runs`/`evaluation_results` (`pnpm eval`) and shown in the office. Live mode is deferred with the other live model runs. Budget exhaustion, duplicate event delivery, and workflow restart during an approval pause are covered by integration tests rather than suites; suites for the other roles follow when they execute.
+Current state (ADR-014): `packages/evaluations` holds `eval.project-manager.v1` (7 cases: plan quality and coverage, ambiguous brief, conflicting requirements, prompt injection, repair of invalid output, unrecoverable output, provider timeout) and `eval.qa-engineer.v1` (4 cases: criteria coverage, off-preview navigation, prompt injection in task text, honest reporting of uncovered criteria), graded by deterministic checks. Replay mode feeds reference replies through each agent's real validation and repair code, so results are exactly repeatable (a fingerprint per run); results are stored in `evaluation_runs`/`evaluation_results` (`pnpm eval`) and shown in the office. Live mode is deferred with the other live model runs. Budget exhaustion, duplicate event delivery, and workflow restart during an approval pause are covered by integration tests rather than suites; suites for the other roles follow when they execute.
 
 ## 11. Agent versioning
 
