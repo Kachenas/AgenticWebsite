@@ -8,6 +8,8 @@ import {
   DEVELOPER_KEY,
   DeveloperExecutionService,
   DocumentStore,
+  QA_KEY,
+  QaService,
   TaskService,
   WorkflowEngine,
   WorkspaceService,
@@ -15,12 +17,16 @@ import {
   registerAgents,
 } from "@atlas/orchestrator";
 import { LocalFileStorage } from "@atlas/storage";
-import { LocalDockerWorkspaceProvider } from "@atlas/workspace";
+import { DockerBrowserRunner, LocalDockerWorkspaceProvider } from "@atlas/workspace";
 import { Redis } from "ioredis";
 
 import { buildApp, createLoggerOptions } from "./app.js";
 import { EnvValidationError, loadEnv, type ApiEnv } from "./env.js";
-import { createCodingRuntime, createModelProvider } from "./planning/providers.js";
+import {
+  createCodingRuntime,
+  createModelProvider,
+  createQaModelProvider,
+} from "./planning/providers.js";
 import { WorkflowQueries } from "./workflows/queries.js";
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
@@ -66,23 +72,26 @@ const codingRuntime = createCodingRuntime(env.CODING_RUNTIME);
 const registry = createAgentRegistry({
   provider: env.AI_PROVIDER,
   model: env.PM_MODEL,
-  overrides: { [DEVELOPER_KEY]: { provider: codingRuntime.name, model: env.DEVELOPER_MODEL } },
+  overrides: {
+    [DEVELOPER_KEY]: { provider: codingRuntime.name, model: env.DEVELOPER_MODEL },
+    [QA_KEY]: { provider: env.AI_PROVIDER, model: env.QA_MODEL },
+  },
 });
 const agentIds = await registerAgents(database.db, registry);
 const projectManagerAgentId = agentIds.get("project-manager");
 if (!projectManagerAgentId) throw new Error("project-manager agent is not registered");
 const developerAgentId = agentIds.get(DEVELOPER_KEY);
 if (!developerAgentId) throw new Error("full-stack-developer agent is not registered");
+const qaAgentId = agentIds.get(QA_KEY);
+if (!qaAgentId) throw new Error("qa-engineer agent is not registered");
 
 // Agent runs cannot survive a restart: mark any left active as interrupted. Their workflows are
 // resumed from the last checkpoint by `engine.recover()` below, which retries the step (ADR-007).
 const interrupted = await failInterruptedRuns(database.db);
 
 const checkpointer = await createCheckpointer(env.DATABASE_URL);
-const documents = new DocumentStore(
-  database.db,
-  new LocalFileStorage({ rootDir: path.resolve(REPO_ROOT, env.STORAGE_ROOT) }),
-);
+const storage = new LocalFileStorage({ rootDir: path.resolve(REPO_ROOT, env.STORAGE_ROOT) });
+const documents = new DocumentStore(database.db, storage);
 const tasks = new TaskService(database.db, documents, registry);
 const engine = new WorkflowEngine({
   db: database.db,
@@ -171,12 +180,49 @@ const developer = new DeveloperExecutionService({
   },
 });
 
+// Independent QA and the defect feedback loop (Phase 6, ADR-010).
+const qa = new QaService({
+  db: database.db,
+  documents,
+  storage,
+  tasks,
+  registry,
+  workspaces,
+  developer,
+  browser: new DockerBrowserRunner(env.QA_BROWSER_IMAGE ? { image: env.QA_BROWSER_IMAGE } : {}),
+  provider: createQaModelProvider(env.AI_PROVIDER),
+  agentId: qaAgentId,
+  config: {
+    model: env.QA_MODEL,
+    effort: env.QA_EFFORT,
+    maxOutputTokens: env.QA_MAX_OUTPUT_TOKENS,
+    projectBudgetUsd: env.DEFAULT_PROJECT_BUDGET_USD,
+    runTimeoutMs: env.QA_RUN_TIMEOUT_SECONDS * 1000,
+    stepTimeoutMs: env.QA_STEP_TIMEOUT_MS,
+    caseTimeoutMs: env.QA_CASE_TIMEOUT_MS,
+    maxQaRuns: env.QA_MAX_RUNS_PER_LOOP,
+    maxFixAttempts: env.QA_MAX_FIX_ATTEMPTS,
+    scratchRoot: path.resolve(REPO_ROOT, env.STORAGE_ROOT, "tmp", "qa"),
+  },
+  logger: {
+    info: (obj, msg) => {
+      app.log.info(obj, msg);
+    },
+    warn: (obj, msg) => {
+      app.log.warn(obj, msg);
+    },
+    error: (obj, msg) => {
+      app.log.error(obj, msg);
+    },
+  },
+});
+
 const app = await buildApp(
   {
     projects: createProjectRepository(database.db),
     workflows: { engine, queries: new WorkflowQueries(database.db, documents) },
     tasks: { service: tasks, registry, agentIds },
-    execution: { workspaces, developer },
+    execution: { workspaces, developer, qa },
     readinessChecks: {
       postgres: () => database.ping(),
       redis: async () => {
@@ -232,7 +278,8 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
 
   try {
     await app.close();
-    // Developer runs record themselves as interrupted and block their tasks.
+    // QA and developer runs record themselves as interrupted; developer tasks are blocked.
+    await qa.shutdown();
     await developer.shutdown();
     // Abort in-flight runs; they record themselves as interrupted before the pool closes.
     // Abort in-flight steps (workflows stay `running` and are recovered on the next start).
@@ -251,6 +298,7 @@ try {
   await app.listen({ host: env.APP_HOST, port: env.APP_PORT });
 } catch (error) {
   app.log.fatal({ err: error }, "failed to start API");
+  await qa.shutdown();
   await developer.shutdown();
   await engine.shutdown();
   await Promise.allSettled([checkpointer.close(), database.close(), redis.quit()]);
@@ -275,6 +323,9 @@ if (blockedTasks.length > 0) {
     "blocked developer tasks interrupted by the previous shutdown",
   );
 }
+// Active QA loops resume where it is safe, or escalate explicitly.
+const loops = await qa.recover();
+if (loops.length > 0) app.log.warn({ qaLoopIds: loops }, "advancing QA loops after restart");
 try {
   const stopped = await workspaces.reconcile();
   if (stopped.length > 0)

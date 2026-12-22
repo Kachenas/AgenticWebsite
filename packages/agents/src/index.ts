@@ -39,3 +39,16 @@ export {
   type DeveloperPromptInput,
 } from "./developer/prompt.js";
 export { sampleDeveloperScript } from "./developer/fixtures.js";
+export {
+  QA_TEST_PLAN_INSTRUCTIONS,
+  buildQaPlanPrompt,
+  type QaPlanPromptInput,
+} from "./qa/prompt.js";
+export { validateTestPlan, type TestPlanValidation } from "./qa/validate.js";
+export { sampleTestPlan } from "./qa/fixtures.js";
+export {
+  QA_MAX_REPAIR_ATTEMPTS,
+  runQaPlanner,
+  type QaPlannerOptions,
+  type QaPlannerResult,
+} from "./qa/run.js";

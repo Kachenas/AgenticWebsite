@@ -1,6 +1,7 @@
 import {
   EMPTY_WORKFLOW_SUMMARY,
   developerRunInputSchema,
+  qaRunInputSchema,
   pendingActionSchema,
   planningRunInputSchema,
   workflowErrorSchema,
@@ -51,8 +52,11 @@ export async function toAgentRunDtos(
     listDocumentsForRuns(executor, ids),
   ]);
   return runs.map((run) => {
-    const planning = planningRunInputSchema.safeParse(run.input);
-    const developer = planning.success ? null : developerRunInputSchema.safeParse(run.input);
+    // Inputs are re-validated per agent kind; an unrecognised input falls back to an empty brief.
+    const input =
+      [planningRunInputSchema, developerRunInputSchema, qaRunInputSchema]
+        .map((schema) => schema.safeParse(run.input))
+        .find((parsed) => parsed.success)?.data ?? null;
     return {
       id: run.id,
       projectId: run.projectId,
@@ -64,11 +68,10 @@ export async function toAgentRunDtos(
       model: run.model,
       promptVersion: run.promptVersion,
       correlationId: run.correlationId,
-      input: planning.success
-        ? planning.data
-        : developer?.success
-          ? developer.data
-          : { briefDocumentId: "00000000-0000-0000-0000-000000000000", clarificationRounds: [] },
+      input: input ?? {
+        briefDocumentId: "00000000-0000-0000-0000-000000000000",
+        clarificationRounds: [],
+      },
       outputDocumentIds: docs.filter((d) => d.agentRunId === run.id).map((d) => d.id),
       error: run.error
         ? {

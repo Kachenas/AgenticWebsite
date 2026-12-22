@@ -24,7 +24,12 @@ describe("loadEnv", () => {
       WORKSPACE_CPUS: 2,
       WORKSPACE_MEMORY_MB: 2_048,
       WORKSPACE_COMMAND_TIMEOUT_SECONDS: 300,
+      QA_MAX_RUNS_PER_LOOP: 3,
+      QA_MAX_FIX_ATTEMPTS: 2,
     });
+    expect(() => loadEnv({ ...valid, QA_MAX_RUNS_PER_LOOP: "0" })).toThrow(
+      /QA_MAX_RUNS_PER_LOOP is invalid/,
+    );
     expect(() => loadEnv({ ...valid, CODING_RUNTIME: "shell" })).toThrow(
       /CODING_RUNTIME is invalid/,
     );

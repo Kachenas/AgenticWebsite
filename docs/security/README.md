@@ -63,6 +63,25 @@ Known limitations: Docker is not a complete boundary against hostile code (use V
 before running untrusted third-party repositories at scale); the disk quota is soft; dependency
 installation needs an approval flow and egress proxy that do not exist yet.
 
+## Independent QA browser (Phase 6, ADR-010)
+
+- **No network, still.** The QA browser container joins only the workspace container's network
+  namespace: it reaches the preview on `127.0.0.1` and nothing else. The runner additionally
+  aborts any request to another origin. Tests assert both.
+- **QA cannot touch source.** The browser container mounts only a fresh artifacts directory —
+  never the workspace. It runs as non-root `pwuser` with all capabilities dropped,
+  `no-new-privileges`, a read-only root filesystem, and resource limits.
+- **No agent-written code runs in the browser runner.** Test plans are a closed, validated step
+  language (no scripts, same-origin paths only). Results are recorded by the runner; the agent
+  cannot report a test as passed.
+- **Preview server** serves only from the realpath of the chosen root (never `.git`), GET/HEAD
+  only, on loopback.
+- **Evidence handling.** Only expected artifact file names (regular files, size-capped) are
+  ingested; artifacts are served with `x-content-type-options: nosniff`, and traces download as
+  attachments.
+- **Bounded automation.** The fix loop stops at QA-run and fix-attempt limits and the project
+  budget, and escalates to a human with an audit record.
+
 ## Planned documents
 
 | Document                       | Phase                                 |

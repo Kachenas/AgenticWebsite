@@ -9,6 +9,7 @@ import type { CommandResult, WorkspaceResourceLimits } from "@atlas/contracts";
 import { spawnBounded } from "./process.js";
 import {
   WorkspaceError,
+  type BackgroundInput,
   type CommandInput,
   type CreateWorkspaceInput,
   type ProvisionedWorkspace,
@@ -25,7 +26,13 @@ export const WORKSPACE_LABEL = "atlas.workspace";
 
 /** Build context shipped with this package (Dockerfile, gitconfig, fsops.mjs). */
 export const IMAGE_CONTEXT_DIR = fileURLToPath(new URL("../docker/", import.meta.url));
-const IMAGE_FILES = ["Dockerfile", "gitconfig", "fsops.mjs", "killall.mjs"] as const;
+const IMAGE_FILES = [
+  "Dockerfile",
+  "gitconfig",
+  "fsops.mjs",
+  "killall.mjs",
+  "static-server.mjs",
+] as const;
 
 /**
  * Image tag derived from the build context, so changing the Dockerfile or a helper script
@@ -168,6 +175,11 @@ export class LocalDockerWorkspaceProvider implements WorkspaceProvider {
     await this.ensureImage();
 
     let state = await this.inspectState(name);
+    // A container from an older image lacks current helpers: recreate it (files persist).
+    if (state !== "missing" && (await this.containerImage(name)) !== this.image) {
+      await this.destroy(input.workspaceId);
+      state = "missing";
+    }
     if (state === "missing") {
       const args = buildRunArgs({
         workspaceId: input.workspaceId,
@@ -256,6 +268,46 @@ export class LocalDockerWorkspaceProvider implements WorkspaceProvider {
     };
   }
 
+  async startBackground(workspaceId: string, input: BackgroundInput): Promise<void> {
+    const name = containerName(workspaceId);
+    const inside = (p: string) => path.posix.normalize(p) === p && isWithin(CONTAINER_ROOT, p);
+    const inTmp = (p: string) => /^\/tmp\/[A-Za-z0-9._-]+$/.test(p);
+    if (
+      !inside(input.cwd) ||
+      !inTmp(input.pidFile) ||
+      !inTmp(input.logFile) ||
+      input.argv.length === 0
+    ) {
+      throw new WorkspaceError("invalid_input", "Invalid background process request");
+    }
+    const env = Object.entries(input.env ?? {}).flatMap(([key, value]) => {
+      if (!/^[A-Z_][A-Z0-9_]*$/.test(key) || /[\0\n\r]/.test(value)) {
+        throw new WorkspaceError("invalid_input", "Invalid environment variable");
+      }
+      return ["--env", `${key}=${value}`];
+    });
+    // Arguments are passed positionally to a fixed script, never interpolated into it.
+    const script = 'pid="$0"; log="$1"; shift; echo $$ > "$pid"; exec "$@" > "$log" 2>&1';
+    const result = await this.cli([
+      "exec",
+      "--detach",
+      "--workdir",
+      input.cwd,
+      ...env,
+      name,
+      "setsid",
+      "sh",
+      "-c",
+      script,
+      input.pidFile,
+      input.logFile,
+      ...input.argv,
+    ]);
+    if (result.exitCode !== 0) {
+      throw new WorkspaceError("workspace_unavailable", "Starting the background process failed");
+    }
+  }
+
   async killProcesses(workspaceId: string): Promise<void> {
     const name = containerName(workspaceId);
     const reaped = await this.cli(["exec", name, "node", "/opt/atlas/killall.mjs"]).catch(
@@ -316,6 +368,18 @@ export class LocalDockerWorkspaceProvider implements WorkspaceProvider {
       throw new WorkspaceError("invalid_input", "Workspace directory is not a plain directory");
     }
     return dir;
+  }
+
+  private async containerImage(name: string): Promise<string | null> {
+    const result = await this.cli([
+      "inspect",
+      "--type",
+      "container",
+      "--format",
+      "{{.Config.Image}}",
+      name,
+    ]);
+    return result.exitCode === 0 ? result.stdout.trim() : null;
   }
 
   private async inspectState(name: string): Promise<"running" | "stopped" | "missing"> {

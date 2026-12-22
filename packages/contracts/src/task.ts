@@ -61,9 +61,19 @@ export const taskDependencyParamsSchema = z.strictObject({
 });
 export const listTasksQuerySchema = z.strictObject({ status: taskStatusSchema.optional() });
 
+/**
+ * `work`: a task from the approved plan. `defect`: a fix requested by QA for a parent task's
+ * failing test case (ADR-010); it is worked on the parent's branch.
+ */
+export const TASK_KINDS = ["work", "defect"] as const;
+export const taskKindSchema = z.enum(TASK_KINDS);
+export type TaskKind = z.infer<typeof taskKindSchema>;
+
 export const taskSchema = z.strictObject({
   id: z.uuid(),
   projectId: z.uuid(),
+  kind: taskKindSchema,
+  parentTaskId: z.uuid().nullable(),
   workflowRunId: z.uuid().nullable(),
   sourceDocumentId: z.uuid().nullable(),
   planKey: z.string().nullable(),
@@ -90,6 +100,9 @@ export const TASK_EVENT_TYPES = [
   "task.status_changed",
   "task.dependency_added",
   "task.dependency_removed",
+  "task.qa_completed",
+  "task.defect_reported",
+  "task.escalated",
 ] as const;
 export const taskEventTypeSchema = z.enum(TASK_EVENT_TYPES);
 export type TaskEventType = z.infer<typeof taskEventTypeSchema>;

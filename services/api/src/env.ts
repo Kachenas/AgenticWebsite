@@ -52,6 +52,21 @@ export const apiEnvSchema = z.object({
   WORKSPACE_DISK_LIMIT_MB: z.coerce.number().int().min(64).max(102_400).default(2_048),
   WORKSPACE_COMMAND_TIMEOUT_SECONDS: z.coerce.number().int().min(5).max(7_200).default(300),
   WORKSPACE_MAX_OUTPUT_BYTES: z.coerce.number().int().min(1_024).max(4_194_304).default(65_536),
+
+  /** QA agent and isolated browser (ADR-010). The QA agent writes plans with AI_PROVIDER. */
+  QA_MODEL: z.string().min(1).default("claude-opus-5-5"),
+  QA_EFFORT: z.enum(["low", "medium", "high", "xhigh", "max"]).default("medium"),
+  QA_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(1_024).max(64_000).default(16_000),
+  QA_BROWSER_IMAGE: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9._/-]*:[A-Za-z0-9._-]+$/)
+    .optional(),
+  QA_RUN_TIMEOUT_SECONDS: z.coerce.number().int().min(60).max(7_200).default(900),
+  QA_STEP_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(120_000).default(10_000),
+  QA_CASE_TIMEOUT_MS: z.coerce.number().int().min(5_000).max(600_000).default(60_000),
+  /** Feedback-loop limits: QA runs per loop and fix attempts per defect before escalation. */
+  QA_MAX_RUNS_PER_LOOP: z.coerce.number().int().min(1).max(20).default(3),
+  QA_MAX_FIX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(2),
   DEFAULT_PROJECT_BUDGET_USD: z.coerce.number().positive().max(10_000).default(20),
 });
 

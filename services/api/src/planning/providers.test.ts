@@ -33,3 +33,31 @@ describe("createModelProvider('fake')", () => {
     expect(provider.name).toBe("fake");
   }, 10_000);
 });
+
+describe("createQaModelProvider('fake')", () => {
+  it("returns a sample plan covering the criteria in the prompt", async () => {
+    const { buildQaPlanPrompt, validateTestPlan } = await import("@atlas/agents");
+    const { testPlanSchema } = await import("@atlas/contracts");
+    const { createQaModelProvider, criteriaFromQaPrompt } = await import("./providers.js");
+    const criteria = ["Rooms are listed with prices", "Works on mobile"];
+    const prompt = buildQaPlanPrompt({
+      task: { planKey: "T1", title: "Rooms", description: "" },
+      acceptanceCriteria: criteria,
+      changedFiles: [],
+      excerpts: [],
+      openDefects: [],
+    });
+    expect(criteriaFromQaPrompt(prompt)).toEqual(criteria);
+    const result = await createQaModelProvider("fake").generateStructured({
+      model: "m",
+      effort: "low",
+      system: "s",
+      messages: [{ role: "user", text: prompt }],
+      outputSchema: testPlanSchema,
+      maxOutputTokens: 1_000,
+    });
+    expect(
+      validateTestPlan(result.text, { acceptanceCriteria: criteria, requiredCaseKeys: [] }).ok,
+    ).toBe(true);
+  });
+});

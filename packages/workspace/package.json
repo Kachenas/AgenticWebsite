@@ -12,7 +12,8 @@
   },
   "files": [
     "dist",
-    "docker"
+    "docker",
+    "browser"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",

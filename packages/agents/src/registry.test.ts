@@ -45,13 +45,13 @@ describe("agent registry", () => {
     expect(registry.get("code-reviewer").allowedTools).not.toContain("workspace.execute_command");
   });
 
-  it("enables execution for the project manager and, from Phase 5, the developer only", () => {
+  it("enables execution for the project manager, the developer (Phase 5), and QA (Phase 6) only", () => {
     expect(
       registry
         .list()
         .filter((d) => d.executionEnabled)
         .map((d) => d.key),
-    ).toEqual(["project-manager", "full-stack-developer"]);
+    ).toEqual(["project-manager", "full-stack-developer", "qa-engineer"]);
   });
 
   it("applies per-role model overrides", () => {

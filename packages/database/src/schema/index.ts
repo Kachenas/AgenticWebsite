@@ -16,6 +16,10 @@ import {
   WORKFLOW_RUN_STATUSES,
   TOOL_CALL_STATUSES,
   WORKSPACE_STATUSES,
+  DEFECT_SEVERITIES,
+  DEFECT_STATUSES,
+  QA_LOOP_STATUSES,
+  TASK_KINDS,
   type WorkspaceResourceLimits,
 } from "@atlas/contracts";
 import { sql } from "drizzle-orm";
@@ -98,6 +102,8 @@ export const tasks = pgTable(
     parentTaskId: uuid("parent_task_id").references((): AnyPgColumn => tasks.id, {
       onDelete: "restrict",
     }),
+    /** `work` (from the plan) or `defect` (a QA-requested fix of `parent_task_id`). ADR-010. */
+    kind: text("kind", { enum: TASK_KINDS }).notNull().default("work"),
     assignedAgentId: uuid("assigned_agent_id").references(() => agents.id, {
       onDelete: "set null",
     }),
@@ -128,6 +134,12 @@ export const tasks = pgTable(
     index("tasks_project_status_idx").on(t.projectId, t.status),
     uniqueIndex("tasks_source_plan_key_idx").on(t.sourceDocumentId, t.planKey),
     check("tasks_status_check", inList(t.status, TASK_STATUSES)),
+    check("tasks_kind_check", inList(t.kind, TASK_KINDS)),
+    check(
+      "tasks_defect_has_parent_check",
+      sql`${t.kind} <> 'defect' or ${t.parentTaskId} is not null`,
+    ),
+    index("tasks_parent_idx").on(t.parentTaskId),
     check(
       "tasks_not_own_parent_check",
       sql`${t.parentTaskId} is null or ${t.parentTaskId} <> ${t.id}`,
@@ -543,5 +555,83 @@ export const toolCalls = pgTable(
     index("tool_calls_agent_run_sequence_idx").on(t.agentRunId, t.sequence),
     index("tool_calls_project_started_idx").on(t.projectId, t.startedAt),
     check("tool_calls_status_check", inList(t.status, TOOL_CALL_STATUSES)),
+  ],
+);
+
+/** Defects found by QA (ADR-010). Each has a defect task the developer fixes. */
+export const defects = pgTable(
+  "defects",
+  {
+    id: id(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "restrict" }),
+    /** The task whose acceptance criteria failed. */
+    sourceTaskId: uuid("source_task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "restrict" }),
+    /** The `defect` task assigned to the developer. */
+    defectTaskId: uuid("defect_task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "restrict" }),
+    foundByRunId: uuid("found_by_run_id")
+      .notNull()
+      .references(() => agentRuns.id, { onDelete: "restrict" }),
+    lastCheckedRunId: uuid("last_checked_run_id")
+      .notNull()
+      .references(() => agentRuns.id, { onDelete: "restrict" }),
+    testCaseKey: text("test_case_key").notNull(),
+    criterion: text("criterion").notNull(),
+    severity: text("severity", { enum: DEFECT_SEVERITIES }).notNull(),
+    title: text("title").notNull(),
+    reproductionSteps: jsonb("reproduction_steps").$type<string[]>().notNull(),
+    expected: text("expected").notNull(),
+    actual: text("actual").notNull(),
+    evidence: jsonb("evidence").$type<JsonObject>().notNull(),
+    status: text("status", { enum: DEFECT_STATUSES }).notNull().default("open"),
+    fixAttempts: integer("fix_attempts").notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("defects_source_task_idx").on(t.sourceTaskId, t.status),
+    uniqueIndex("defects_defect_task_idx").on(t.defectTaskId),
+    // One unresolved defect per failing test case of a task: re-runs update it, not duplicate it.
+    uniqueIndex("defects_one_open_per_case_idx")
+      .on(t.sourceTaskId, t.testCaseKey)
+      .where(sql`${t.status} in ('open', 'escalated')`),
+    check("defects_status_check", inList(t.status, DEFECT_STATUSES)),
+    check("defects_severity_check", inList(t.severity, DEFECT_SEVERITIES)),
+  ],
+);
+
+/** Bounded QA → fix → re-verify loops (ADR-010). State is persisted so restarts are explicit. */
+export const qaLoops = pgTable(
+  "qa_loops",
+  {
+    id: id(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "restrict" }),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "restrict" }),
+    status: text("status", { enum: QA_LOOP_STATUSES }).notNull().default("active"),
+    qaRuns: integer("qa_runs").notNull().default(0),
+    maxQaRuns: integer("max_qa_runs").notNull(),
+    maxFixAttempts: integer("max_fix_attempts").notNull(),
+    escalationReason: text("escalation_reason"),
+    correlationId: text("correlation_id"),
+    endedAt: timestamptz("ended_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("qa_loops_project_idx").on(t.projectId, t.status),
+    uniqueIndex("qa_loops_one_active_per_task_idx")
+      .on(t.taskId)
+      .where(sql`${t.status} = 'active'`),
+    check("qa_loops_status_check", inList(t.status, QA_LOOP_STATUSES)),
+    check("qa_loops_limits_check", sql`${t.maxQaRuns} > 0 and ${t.maxFixAttempts} > 0`),
   ],
 );

@@ -99,7 +99,7 @@ export class WorkspaceService {
   /** Return the project's live workspace with a running container, creating it if needed. */
   async ensureForProject(projectId: string, ctx: WorkspaceContext): Promise<WorkspaceRow> {
     const row = await this.claimRow(projectId, ctx);
-    if (row.status === "ready") {
+    if (row.status === "ready" && row.image === this.config.image) {
       const status = await this.provider.getStatus(row.id);
       if (status.state === "running") return row;
     }

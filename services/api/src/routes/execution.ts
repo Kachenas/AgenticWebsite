@@ -8,6 +8,7 @@ import type { Actor, ProjectRepository } from "@atlas/database";
 import {
   toWorkspaceDto,
   type DeveloperExecutionService,
+  type QaService,
   type WorkspaceService,
 } from "@atlas/orchestrator";
 import type { FastifyInstance, FastifyRequest } from "fastify";
@@ -17,6 +18,7 @@ import { notFound, parseOrThrow } from "../errors.js";
 export interface ExecutionRouteOptions {
   workspaces: WorkspaceService;
   developer: DeveloperExecutionService;
+  qa?: QaService;
   projects: ProjectRepository;
   resolveActor: () => Actor;
 }
@@ -79,7 +81,11 @@ export function registerExecutionRoutes(
 
   app.post("/agent-runs/:runId/cancel", async (request) => {
     const { runId } = parseOrThrow(agentRunIdParamsSchema, request.params, "params");
-    await developer.cancel(runId);
+    const current = await developer.runStatus(runId);
+    if (!current) throw notFound("Agent run not found");
+    // Developer and QA runs are cancellable; planning runs are cancelled via their workflow.
+    if (current.agentKey === "qa-engineer" && options.qa) await options.qa.cancelRun(runId);
+    else await developer.cancel(runId);
     const run = await developer.runStatus(runId);
     request.log.info({ runId, status: run?.status }, "developer run cancel requested");
     return { agentRunId: runId, status: run?.status ?? "unknown" };

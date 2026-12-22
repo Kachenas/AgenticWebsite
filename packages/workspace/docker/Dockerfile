@@ -14,8 +14,8 @@ RUN apk add --no-cache git tini \
  && rm -rf /var/cache/apk/*
 
 COPY gitconfig /etc/gitconfig
-COPY fsops.mjs killall.mjs /opt/atlas/
-RUN chmod 0444 /etc/gitconfig /opt/atlas/fsops.mjs /opt/atlas/killall.mjs
+COPY fsops.mjs killall.mjs static-server.mjs /opt/atlas/
+RUN chmod 0444 /etc/gitconfig /opt/atlas/fsops.mjs /opt/atlas/killall.mjs /opt/atlas/static-server.mjs
 
 # /tmp is a size-limited tmpfs at runtime; everything writable lives there or in /workspace.
 ENV HOME=/tmp/home \

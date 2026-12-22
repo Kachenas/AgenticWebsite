@@ -64,6 +64,15 @@ calls no model. Set `CODING_RUNTIME=claude-agent-sdk` to run the Claude Agent SD
 autonomous; credentials from `ANTHROPIC_API_KEY` or a Claude login stay on the host). Workspace
 limits are configured with the `WORKSPACE_*` variables in `.env.example`.
 
+### QA and the defect loop (Phase 6)
+
+`POST /tasks/:taskId/qa` verifies a task in review: Atlas previews its branch inside the
+workspace, the QA agent writes a declarative test plan, and an isolated Playwright container
+(sharing only the workspace's loopback; no network, no source mount) executes it. Each
+acceptance criterion is pass/fail/not run from real browser results; failures become defects
+with steps, screenshots, and traces, routed to the developer as defect tasks. With
+`{"autoFix": true}` Atlas loops fix → re-verify until QA passes or a limit escalates (ADR-010).
+
 Try it:
 
 ```bash
@@ -159,6 +168,13 @@ New packages are added only when they have a real consumer (ARCHITECTURE.md §3)
 | POST   | `/tasks/:taskId/execute`                       | Run the Full-stack Developer on a `ready` task → 202 `{ agentRunId }`         |
 | POST   | `/agent-runs/:runId/cancel`                    | Cancel a developer run; uncommitted work stays on the task branch             |
 | GET    | `/agent-runs/:runId/tool-calls`                | Every tool call of a run (allowed or denied), with redacted summaries         |
+| POST   | `/tasks/:taskId/qa`                            | Verify a task in review `{ autoFix?, replan?, preview? }` → 202               |
+| GET    | `/tasks/:taskId/defects` · `/defects/:id`      | Defects with reproduction steps, expected/actual, and evidence                |
+| GET    | `/projects/:projectId/defects?status=`         | All defects of a project                                                      |
+| GET    | `/tasks/:taskId/qa-loops` · `/qa-loops/:id`    | Feedback-loop state, counts, and escalation reason                            |
+| POST   | `/qa-loops/:qaLoopId/cancel`                   | Stop an automatic QA → fix → re-verify loop                                   |
+| GET    | `/tasks/:taskId/artifacts` · `/artifacts/:id`  | QA evidence metadata (screenshots, traces)                                    |
+| GET    | `/artifacts/:artifactId/content`               | Evidence bytes (PNG inline; traces as downloads)                              |
 
 **Flow:** a workflow is `running` while an agent works and `waiting` when it needs you;
 `pendingAction.type` says what for: `clarification` (answer the questions document), `approval`

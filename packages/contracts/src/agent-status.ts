@@ -43,7 +43,7 @@ export function isTerminalAgentStatus(status: AgentStatus): boolean {
 /**
  * Result kinds a completed run can record. The Project Manager produces `clarification_needed`
  * or `plan` (ADR-006); the Developer produces `implemented`, `needs_review`, or `blocked`
- * (ADR-009). Failures are expressed by the `failed` status and an error, not by an outcome.
+ * (ADR-009); QA produces `qa_passed` or `qa_failed` (ADR-010). Failures are expressed by the `failed` status and an error, not by an outcome.
  */
 export const AGENT_RUN_OUTCOMES = [
   "clarification_needed",
@@ -51,6 +51,8 @@ export const AGENT_RUN_OUTCOMES = [
   "implemented",
   "needs_review",
   "blocked",
+  "qa_passed",
+  "qa_failed",
 ] as const;
 export const agentRunOutcomeSchema = z.enum(AGENT_RUN_OUTCOMES);
 export type AgentRunOutcome = z.infer<typeof agentRunOutcomeSchema>;

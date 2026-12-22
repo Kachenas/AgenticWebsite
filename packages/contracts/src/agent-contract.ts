@@ -83,7 +83,7 @@ export const agentSummarySchema = agentDefinitionSchema
 export type AgentSummary = z.infer<typeof agentSummarySchema>;
 
 export const contextRefSchema = z.strictObject({
-  type: z.enum(["document", "artifact", "task", "repository_path"]),
+  type: z.enum(["document", "artifact", "task", "repository_path", "defect"]),
   idOrPath: z.string().min(1),
   /** Why this reference is included (e.g. "requirements", "dependency output of T2"). */
   purpose: z.string().min(1),

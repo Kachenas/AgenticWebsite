@@ -20,6 +20,11 @@ export interface WorkspaceProvider {
   create(input: CreateWorkspaceInput): Promise<ProvisionedWorkspace>;
   execute(workspaceId: string, input: CommandInput): Promise<CommandResult>;
   getStatus(workspaceId: string, options?: { measureDisk?: boolean }): Promise<RuntimeStatus>;
+  /**
+   * Start a long-running process (e.g. a preview server) detached in its own session. Its pid is
+   * written to `pidFile` and its output to `logFile` (both inside the environment's /tmp).
+   */
+  startBackground(workspaceId: string, input: BackgroundInput): Promise<void>;
   /** Kill every process started by commands, keeping the environment itself. */
   killProcesses(workspaceId: string): Promise<void>;
   /** Remove the execution environment. Workspace files are kept. Idempotent. */
@@ -49,6 +54,14 @@ export interface CommandInput {
   /** Bytes kept per stream; the rest is discarded and flagged as truncated. */
   maxOutputBytes: number;
   signal?: AbortSignal;
+}
+
+export interface BackgroundInput {
+  argv: readonly string[];
+  cwd: string;
+  env?: Readonly<Record<string, string>>;
+  pidFile: string;
+  logFile: string;
 }
 
 export interface RuntimeStatus {

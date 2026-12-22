@@ -4,6 +4,7 @@ export {
   IMAGE_CONTEXT_DIR,
   LOCAL_DOCKER_PROVIDER,
   LocalDockerWorkspaceProvider,
+  MANAGED_LABEL,
   buildRunArgs,
   defaultWorkspaceImage,
   containerName,
@@ -24,6 +25,7 @@ export {
 } from "./policy.js";
 export {
   WorkspaceError,
+  type BackgroundInput,
   type CommandInput,
   type CreateWorkspaceInput,
   type ProvisionedWorkspace,
@@ -53,3 +55,15 @@ export {
   type TaskWorktree,
   type WriteFileResult,
 } from "./session.js";
+export { DEFAULT_PREVIEW_PORT, startPreview, stopPreview, type PreviewHandle } from "./preview.js";
+export {
+  BROWSER_IMAGE_CONTEXT_DIR,
+  DEFAULT_BROWSER_LIMITS,
+  DockerBrowserRunner,
+  browserContainerName,
+  buildBrowserRunArgs,
+  defaultBrowserImage,
+  type BrowserLimits,
+  type BrowserRunInput,
+  type BrowserRunOutput,
+} from "./browser-runner.js";

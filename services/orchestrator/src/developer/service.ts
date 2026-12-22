@@ -79,6 +79,13 @@ export class DeveloperCommandError extends Error {
   }
 }
 
+export interface DeveloperRunFinished {
+  runId: string;
+  taskId: string;
+  status: string;
+  outcome: AgentRunOutcome | null;
+}
+
 export interface DeveloperConfig {
   model: string;
   effort: Effort;
@@ -153,6 +160,7 @@ export function toToolCallDto(row: ToolCallRow): ToolCall {
  */
 export class DeveloperExecutionService {
   private readonly inFlight = new Map<string, InFlight>();
+  private readonly listeners: ((event: DeveloperRunFinished) => void)[] = [];
   private readonly actor: Actor = { type: "agent", id: DEVELOPER_KEY };
 
   constructor(private readonly deps: DeveloperServiceDeps) {}
@@ -191,7 +199,27 @@ export class DeveloperExecutionService {
       );
     }
 
-    const branch = taskBranchName(task.planKey ?? task.id.slice(0, 8));
+    // A defect is fixed on its parent task's branch, where QA found it (ADR-010).
+    const branchOwner =
+      task.kind === "defect" && task.parentTaskId ? await getTask(db, task.parentTaskId) : task;
+    if (!branchOwner) throw new DeveloperCommandError("not_found", "Parent task not found");
+    const [qaActive] = await db
+      .select({ id: schema.agentRuns.id })
+      .from(schema.agentRuns)
+      .where(
+        and(
+          eq(schema.agentRuns.taskId, branchOwner.id),
+          notInArray(schema.agentRuns.status, [...TERMINAL_AGENT_STATUSES]),
+        ),
+      )
+      .limit(1);
+    if (qaActive) {
+      throw new DeveloperCommandError(
+        "conflict",
+        "Another run is using this task's branch; wait for it to finish",
+      );
+    }
+    const branch = taskBranchName(branchOwner.planKey ?? branchOwner.id.slice(0, 8));
     const handoff = await this.deps.tasks.buildHandoff(taskId, ctx.correlationId);
     const input: DeveloperRunInput = {
       kind: "developer_task",
@@ -245,8 +273,17 @@ export class DeveloperExecutionService {
 
     const controller = new AbortController();
     const entry: InFlight = { controller, reason: null, promise: Promise.resolve() };
-    entry.promise = this.execute(run, task, branch, ctx.correlationId, entry).finally(() => {
+    entry.promise = this.execute(run, task, branch, ctx.correlationId, entry).finally(async () => {
       this.inFlight.delete(run.id);
+      const final = await getAgentRun(db, run.id).catch(() => null);
+      for (const listener of this.listeners) {
+        listener({
+          runId: run.id,
+          taskId,
+          status: final?.status ?? "failed",
+          outcome: final?.outcome ?? null,
+        });
+      }
     });
     this.inFlight.set(run.id, entry);
     return { agentRunId: run.id, taskId, workspaceId: null, status: "queued" };
@@ -290,9 +327,21 @@ export class DeveloperExecutionService {
     return (await listToolCalls(this.deps.db, runId)).map(toToolCallDto);
   }
 
-  /** Wait for every in-flight run (tests and graceful shutdown). */
+  /** Wait for every in-flight run, including runs started meanwhile (tests and shutdown). */
   async idle(): Promise<void> {
-    await Promise.allSettled([...this.inFlight.values()].map((e) => e.promise));
+    while (this.inFlight.size > 0) {
+      await Promise.allSettled([...this.inFlight.values()].map((e) => e.promise));
+    }
+  }
+
+  /** Number of runs executing in this process. */
+  activeRuns(): number {
+    return this.inFlight.size;
+  }
+
+  /** Be told when a run ends (e.g. so the QA loop can continue). Listeners must not throw. */
+  onRunFinished(listener: (event: DeveloperRunFinished) => void): void {
+    this.listeners.push(listener);
   }
 
   /** Abort in-flight runs; they record themselves as interrupted and block their tasks. */
@@ -737,12 +786,43 @@ export class DeveloperExecutionService {
   }
 
   private async loadExcerpts(task: TaskRecord): Promise<ContextExcerpt[]> {
-    if (!task.sourceDocumentId) return [];
     const { db, documents } = this.deps;
-    const planRow = await getDocument(db, task.sourceDocumentId);
-    if (!planRow) return [];
-    const plan = projectPlanContentSchema.parse(await documents.readJson(planRow));
     const excerpts: ContextExcerpt[] = [];
+    let planTask = task;
+    if (task.kind === "defect" && task.parentTaskId) {
+      // The defect report itself, with reproduction steps and evidence references (ADR-010).
+      const [defect] = await db
+        .select()
+        .from(schema.defects)
+        .where(eq(schema.defects.defectTaskId, task.id))
+        .limit(1);
+      if (defect) {
+        excerpts.push({
+          title: `Defect report ${defect.id} (${defect.severity})`,
+          text: excerpt(
+            JSON.stringify(
+              {
+                title: defect.title,
+                testCase: defect.testCaseKey,
+                criterion: defect.criterion,
+                reproductionSteps: defect.reproductionSteps,
+                expected: defect.expected,
+                actual: defect.actual,
+                evidence: defect.evidence,
+                fixAttempts: defect.fixAttempts,
+              },
+              null,
+              1,
+            ),
+          ),
+        });
+      }
+      planTask = (await getTask(db, task.parentTaskId)) ?? task;
+    }
+    if (!planTask.sourceDocumentId) return excerpts;
+    const planRow = await getDocument(db, planTask.sourceDocumentId);
+    if (!planRow) return excerpts;
+    const plan = projectPlanContentSchema.parse(await documents.readJson(planRow));
     const reqRow = await getDocument(db, plan.requirementsDocumentId);
     if (reqRow) {
       const { summary, requirements } = requirementsContentSchema.parse(
@@ -753,7 +833,7 @@ export class DeveloperExecutionService {
         text: excerpt(JSON.stringify({ summary, requirements }, null, 1)),
       });
     }
-    const entry = plan.plan.tasks.find((t) => t.id === task.planKey);
+    const entry = plan.plan.tasks.find((t) => t.id === planTask.planKey);
     if (entry)
       excerpts.push({
         title: `Plan entry ${entry.id}`,

@@ -5,10 +5,12 @@ import type { Actor, ProjectRepository } from "@atlas/database";
 import type { AgentRegistry } from "@atlas/agents";
 import {
   DeveloperCommandError,
+  QaCommandError,
   TaskCommandError,
   WorkflowCommandError,
   WorkspaceCommandError,
   type DeveloperExecutionService,
+  type QaService,
   type TaskService,
   type WorkflowEngine,
   type WorkspaceService,
@@ -20,6 +22,7 @@ import type { ReadinessCheck } from "./readiness.js";
 import { registerExecutionRoutes } from "./routes/execution.js";
 import { registerHealthRoutes } from "./routes/health.js";
 import { registerProjectRoutes } from "./routes/projects.js";
+import { registerQaRoutes } from "./routes/qa.js";
 import { registerTaskRoutes } from "./routes/tasks.js";
 import { registerWorkflowRoutes } from "./routes/workflows.js";
 import type { WorkflowQueries } from "./workflows/queries.js";
@@ -46,7 +49,11 @@ export interface AppDependencies {
   /** Tasks and the agent registry (Phase 4); routes are registered only when provided. */
   tasks?: { service: TaskService; registry: AgentRegistry; agentIds: ReadonlyMap<string, string> };
   /** Workspaces and developer execution (Phase 5); routes are registered only when provided. */
-  execution?: { workspaces: WorkspaceService; developer: DeveloperExecutionService };
+  execution?: {
+    workspaces: WorkspaceService;
+    developer: DeveloperExecutionService;
+    qa?: QaService;
+  };
 }
 
 export interface AppOptions {
@@ -146,6 +153,11 @@ export async function buildApp(
       return reply.code(status).send(errorBody(request.id, code, error.message));
     }
 
+    if (error instanceof QaCommandError) {
+      const status = { not_found: 404, conflict: 409, budget_exceeded: 409 }[error.code];
+      return reply.code(status).send(errorBody(request.id, error.code, error.message));
+    }
+
     if (error instanceof DeveloperCommandError) {
       const status = { not_found: 404, conflict: 409, budget_exceeded: 409 }[error.code];
       return reply.code(status).send(errorBody(request.id, error.code, error.message));
@@ -194,6 +206,14 @@ export async function buildApp(
   }
   if (deps.execution) {
     registerExecutionRoutes(app, { ...deps.execution, projects: deps.projects, resolveActor });
+    if (deps.execution.qa && deps.tasks) {
+      registerQaRoutes(app, {
+        qa: deps.execution.qa,
+        tasks: deps.tasks.service,
+        projects: deps.projects,
+        resolveActor,
+      });
+    }
   }
 
   await app.ready();

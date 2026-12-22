@@ -39,5 +39,20 @@ export {
   DeveloperExecutionService,
   toToolCallDto,
   type DeveloperConfig,
+  type DeveloperRunFinished,
   type DeveloperServiceDeps,
 } from "./developer/service.js";
+export {
+  QA_KEY,
+  QaCommandError,
+  QaService,
+  defectCriterion,
+  describeStep,
+  evaluateCriteria,
+  toArtifactDto,
+  toDefectDto,
+  toQaLoopDto,
+  type BrowserRunner,
+  type QaConfig,
+  type QaServiceDeps,
+} from "./qa/service.js";

@@ -38,7 +38,7 @@ import {
   type TaskRecord,
   type TaskRow,
 } from "@atlas/database";
-import { inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 
 import {
   projectPlanContentSchema,
@@ -409,8 +409,40 @@ export class TaskService {
         : "Do not modify application source code.",
     ];
 
-    if (task.sourceDocumentId) {
-      const planRow = await getDocument(this.db, task.sourceDocumentId);
+    // A defect task is a fix of its parent: it inherits the parent's requirements and plan and
+    // receives the structured defect report and its evidence (ADR-010).
+    let planSourceId = task.sourceDocumentId;
+    if (task.kind === "defect" && task.parentTaskId) {
+      const parent = await getTask(this.db, task.parentTaskId);
+      planSourceId = parent?.sourceDocumentId ?? null;
+      contextRefs.push({
+        type: "task",
+        idOrPath: task.parentTaskId,
+        purpose: `task under test ${parent?.planKey ?? ""}`.trim(),
+      });
+      const [defect] = await this.db
+        .select({ id: schema.defects.id, evidence: schema.defects.evidence })
+        .from(schema.defects)
+        .where(eq(schema.defects.defectTaskId, task.id))
+        .limit(1);
+      if (defect) {
+        contextRefs.push({ type: "defect", idOrPath: defect.id, purpose: "defect report to fix" });
+        const artifactIds = Array.isArray(defect.evidence["artifactIds"])
+          ? (defect.evidence["artifactIds"] as unknown[]).filter(
+              (a): a is string => typeof a === "string",
+            )
+          : [];
+        for (const id of artifactIds) {
+          contextRefs.push({ type: "artifact", idOrPath: id, purpose: "defect evidence" });
+        }
+      }
+      constraints.push(
+        "Fix only this defect on the parent task's branch; QA verifies the fix independently.",
+      );
+    }
+
+    if (planSourceId) {
+      const planRow = await getDocument(this.db, planSourceId);
       if (planRow) {
         const plan = projectPlanContentSchema.parse(await this.documents.readJson(planRow));
         contextRefs.push(
@@ -626,6 +658,8 @@ export function toTaskDto(task: TaskRecord, edges: readonly TaskEdge[]): Task {
   return {
     id: task.id,
     projectId: task.projectId,
+    kind: task.kind,
+    parentTaskId: task.parentTaskId,
     workflowRunId: task.workflowRunId,
     sourceDocumentId: task.sourceDocumentId,
     planKey: task.planKey,

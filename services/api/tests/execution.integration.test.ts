@@ -8,6 +8,9 @@ import { createAgentRegistry, sampleDeveloperScript, samplePlanOutput } from "@a
 import {
   agentRunSchema,
   apiErrorSchema,
+  artifactSchema,
+  defectSchema,
+  qaExecutionSchema,
   taskExecutionSchema,
   taskSchema,
   toolCallSchema,
@@ -23,6 +26,7 @@ import {
 import {
   DeveloperExecutionService,
   DocumentStore,
+  QaService,
   TaskService,
   WorkflowEngine,
   WorkspaceService,
@@ -32,11 +36,12 @@ import {
   type Checkpointer,
 } from "@atlas/orchestrator";
 import { LocalFileStorage } from "@atlas/storage";
-import { LocalDockerWorkspaceProvider } from "@atlas/workspace";
+import { DockerBrowserRunner, LocalDockerWorkspaceProvider } from "@atlas/workspace";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { buildApp } from "../src/app.js";
+import { createQaModelProvider } from "../src/planning/providers.js";
 import { WorkflowQueries } from "../src/workflows/queries.js";
 
 const silent = { info: () => undefined, warn: () => undefined, error: () => undefined };
@@ -54,6 +59,7 @@ let app: FastifyInstance;
 let checkpointer: Checkpointer;
 let engine: WorkflowEngine;
 let developer: DeveloperExecutionService;
+let qa: QaService;
 let provider: LocalDockerWorkspaceProvider;
 let documents: DocumentStore;
 let tasks: TaskService;
@@ -116,16 +122,42 @@ beforeAll(async () => {
     },
     logger: silent,
   });
+  qa = new QaService({
+    db: testDb.db,
+    documents,
+    storage: new LocalFileStorage({ rootDir: storageRoot }),
+    tasks,
+    registry,
+    workspaces,
+    developer,
+    browser: new DockerBrowserRunner(),
+    provider: createQaModelProvider("fake"),
+    agentId: agentIds.get("qa-engineer") ?? "",
+    config: {
+      model: "claude-opus-5-5",
+      effort: "medium",
+      maxOutputTokens: 8_000,
+      projectBudgetUsd: 20,
+      runTimeoutMs: 300_000,
+      stepTimeoutMs: 3_000,
+      caseTimeoutMs: 30_000,
+      maxQaRuns: 2,
+      maxFixAttempts: 1,
+      scratchRoot: path.join(storageRoot, "tmp", "qa"),
+    },
+    logger: silent,
+  });
   app = await buildApp({
     projects: createProjectRepository(testDb.db),
     readinessChecks: {},
     workflows: { engine, queries: new WorkflowQueries(testDb.db, documents) },
     tasks: { service: tasks, registry, agentIds },
-    execution: { workspaces, developer },
+    execution: { workspaces, developer, qa },
   });
 });
 
 afterAll(async () => {
+  await qa.shutdown();
   await developer.shutdown();
   await engine.shutdown();
   await app.close();
@@ -275,6 +307,68 @@ describe("workspaces and developer execution over HTTP", () => {
     expect(workspaceSchema.parse(destroyed.json()).status).toBe("destroyed");
   });
 
+  it(
+    "verifies a task with QA, reports defects with evidence, and serves artifacts safely",
+    { timeout: 300_000 },
+    async () => {
+      const { projectId, taskId } = await projectWithDeveloperTask();
+      await app.inject({ method: "POST", url: `/tasks/${taskId}/execute` });
+      await developer.idle();
+
+      // The offline sample developer writes no index.html, so the home page check fails.
+      const started = await app.inject({ method: "POST", url: `/tasks/${taskId}/qa`, payload: {} });
+      expect(started.statusCode).toBe(202);
+      const execution = qaExecutionSchema.parse(started.json());
+      await qa.idle();
+      const run = agentRunSchema.parse(
+        (await app.inject({ method: "GET", url: `/agent-runs/${execution.agentRunId}` })).json(),
+      );
+      expect(run).toMatchObject({
+        agentKey: "qa-engineer",
+        status: "completed",
+        outcome: "qa_failed",
+      });
+      expect(run.input).toMatchObject({ kind: "qa_verification", taskId });
+
+      const defects = (await app.inject({ method: "GET", url: `/tasks/${taskId}/defects` }))
+        .json<{ items: unknown[] }>()
+        .items.map((d) => defectSchema.parse(d));
+      expect(defects.length).toBeGreaterThan(0);
+      expect(defects[0]?.actual).toMatch(/GET \/ returned 404/);
+      const project = (
+        await app.inject({ method: "GET", url: `/projects/${projectId}/defects?status=open` })
+      ).json<{ items: unknown[] }>();
+      expect(project.items).toHaveLength(defects.length);
+
+      const artifacts = (await app.inject({ method: "GET", url: `/tasks/${taskId}/artifacts` }))
+        .json<{ items: unknown[] }>()
+        .items.map((a) => artifactSchema.parse(a));
+      const png = artifacts.find((a) => a.contentType === "image/png");
+      const trace = artifacts.find((a) => a.name.endsWith(".zip"));
+      const image = await app.inject({ method: "GET", url: `/artifacts/${png!.id}/content` });
+      expect(image.headers["content-type"]).toBe("image/png");
+      expect(image.headers["x-content-type-options"]).toBe("nosniff");
+      expect(image.rawPayload.subarray(1, 4).toString()).toBe("PNG");
+      const zip = await app.inject({ method: "GET", url: `/artifacts/${trace!.id}/content` });
+      expect(zip.headers["content-type"]).toBe("application/octet-stream");
+      expect(zip.headers["content-disposition"]).toMatch(/^attachment; filename="TC1-trace\.zip"$/);
+
+      // A task not in review cannot be verified; a defect task cannot be verified directly.
+      expect(
+        (
+          await app.inject({
+            method: "POST",
+            url: `/tasks/${defects[0]!.defectTaskId}/qa`,
+            payload: {},
+          })
+        ).statusCode,
+      ).toBe(409);
+      expect(
+        (await app.inject({ method: "GET", url: `/tasks/${taskId}/qa-loops` })).json(),
+      ).toEqual({ items: [] });
+    },
+  );
+
   it("maps missing resources and invalid ids to client errors", async () => {
     const missing = randomUUID();
     for (const [method, url, status] of [
@@ -285,6 +379,11 @@ describe("workspaces and developer execution over HTTP", () => {
       ["POST", `/agent-runs/${missing}/cancel`, 404],
       ["GET", `/agent-runs/${missing}/tool-calls`, 404],
       ["GET", "/workspaces/not-a-uuid", 400],
+      ["POST", `/tasks/${missing}/qa`, 404],
+      ["GET", `/defects/${missing}`, 404],
+      ["GET", `/qa-loops/${missing}`, 404],
+      ["POST", `/qa-loops/${missing}/cancel`, 404],
+      ["GET", `/artifacts/${missing}/content`, 404],
     ] as const) {
       const res = await app.inject({ method, url });
       expect(res.statusCode, `${method} ${url}`).toBe(status);

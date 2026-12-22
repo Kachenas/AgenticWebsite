@@ -17,6 +17,7 @@ An ADR that changes an approved decision in `PROJECT.md` §2 needs human approva
 | [007](./ADR-007-langgraph-planning-workflow.md)         | LangGraph planning workflow, embedded orchestrator, human approval | Accepted |
 | [008](./ADR-008-tasks-delegation-agent-registry.md)     | Tasks, dependencies, delegation, and the agent registry            | Accepted |
 | [009](./ADR-009-workspace-broker-and-coding-runtime.md) | Workspace broker, local Docker isolation, and the coding runtime   | Accepted |
+| [010](./ADR-010-qa-browser-and-defect-loop.md)          | Independent QA browser, defects, and the bounded feedback loop     | Proposed |
 
 Decisions still to be recorded (from ARCHITECTURE.md §16 and the Phase 0 review):
 

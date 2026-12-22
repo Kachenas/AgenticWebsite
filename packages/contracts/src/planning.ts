@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { agentRunOutcomeSchema, agentStatusSchema } from "./agent-status.js";
 import { developerRunInputSchema } from "./developer.js";
+import { qaRunInputSchema } from "./qa.js";
 import { actorTypeSchema } from "./statuses.js";
 
 export const BRIEF_MIN_LENGTH = 20;
@@ -41,6 +42,10 @@ export const DOCUMENT_TYPES = [
   "project_plan",
   /** Developer run result: summary, changed files, commit, and commands run (ADR-009). */
   "implementation_report",
+  /** QA test plan written by the QA agent and reused for verification runs (ADR-010). */
+  "qa_test_plan",
+  /** QA run results: per-case outcomes, acceptance results, artifacts, defects (ADR-010). */
+  "qa_report",
 ] as const;
 export const documentTypeSchema = z.enum(DOCUMENT_TYPES);
 export type DocumentType = z.infer<typeof documentTypeSchema>;
@@ -111,7 +116,7 @@ export const agentRunSchema = z.strictObject({
   model: z.string(),
   promptVersion: z.string().nullable(),
   correlationId: z.string().nullable(),
-  input: z.union([planningRunInputSchema, developerRunInputSchema]),
+  input: z.union([planningRunInputSchema, developerRunInputSchema, qaRunInputSchema]),
   outputDocumentIds: z.array(z.uuid()),
   error: agentRunErrorSchema.nullable(),
   usage: agentRunUsageSchema,

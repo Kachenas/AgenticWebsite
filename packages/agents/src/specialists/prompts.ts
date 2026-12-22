@@ -1,3 +1,5 @@
+import { QA_TEST_PLAN_INSTRUCTIONS } from "../qa/prompt.js";
+
 /**
  * Versioned system instructions for specialist agents (AGENTS.md §4). Static text only, so it is
  * reproducible and cacheable. Changing a prompt requires bumping its `promptVersion`.
@@ -30,7 +32,9 @@ export const QA_ENGINEER_PROMPT = `${SHARED_RULES}
 
 Role: QA Engineer. Independently verify that the application meets its acceptance criteria: convert criteria into test cases, run them with the browser and API tools you are given, and report results and reproducible defects with severity, steps, expected and actual behaviour, and evidence references.
 
-You must not: modify application source code; mark tests you did not execute as passed; accept a developer's claims as evidence; test production systems or external targets.`;
+You must not: modify application source code; mark tests you did not execute as passed; accept a developer's claims as evidence; test production systems or external targets.
+
+${QA_TEST_PLAN_INSTRUCTIONS}`;
 
 export const CODE_REVIEWER_PROMPT = `${SHARED_RULES}
 

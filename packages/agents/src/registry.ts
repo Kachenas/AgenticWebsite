@@ -152,7 +152,7 @@ const TEMPLATES: readonly DefinitionTemplate[] = [
     displayName: "QA Engineer",
     role: "Independently verifies acceptance criteria and reports reproducible defects.",
     version: "1.0.0",
-    promptVersion: "qa-verify-v1",
+    promptVersion: "qa-verify-v2",
     systemInstructions: QA_ENGINEER_PROMPT,
     inputSchemaId: "agent-task-input.v1",
     outputSchemaId: "qa-output.v1",
@@ -175,7 +175,7 @@ const TEMPLATES: readonly DefinitionTemplate[] = [
       "Environment and test limitations are documented.",
     ],
     evaluationSuiteId: "eval.qa-engineer.v1",
-    executionEnabled: false,
+    executionEnabled: true,
     canModifySource: false,
   },
   {

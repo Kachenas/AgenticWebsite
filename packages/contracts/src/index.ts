@@ -5,6 +5,7 @@ export * from "./developer.js";
 export * from "./planning.js";
 export * from "./project.js";
 export * from "./project-manager.js";
+export * from "./qa.js";
 export * from "./statuses.js";
 export * from "./task.js";
 export * from "./workflow.js";

@@ -483,7 +483,7 @@ Update this table as work is completed.
 | 3. LangGraph workflow | Complete | Pause/resume/recovery tests; restart-during-approval and kill -9 recovery verified |
 | 4. Specialist agents | Complete (ADR-008 accepted) | Tasks from approved plan, cycle rejection, evidence-gated completion, scoped handoffs |
 | 5. Workspace/coding runtime | Complete (ADR-009 accepted) — live Agent SDK run deferred until all phases are done | Isolation baseline verified against real Docker; developer runs with fake runtime; `pnpm test:integration` passes |
-| 6. QA feedback loop | Not started | Browser tests and defect cycle |
+| 6. QA feedback loop | Implemented — pending review (ADR-010 proposed); live QA planner run deferred | Isolated Playwright runs against workspace previews; defects with evidence; bounded loop with escalation; `pnpm test:integration` passes |
 | 7. Office dashboard | Not started | Realtime project management UI |
 | 8. 3D office | Not started | State-driven avatars |
 | 9. Observability/evaluations | Not started | Traces, costs, evaluation results |
