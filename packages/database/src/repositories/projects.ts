@@ -1,7 +1,7 @@
 import type { CreateProjectInput, Project } from "@atlas/contracts";
 import { desc, eq } from "drizzle-orm";
 
-import type { AtlasDatabase } from "../client.js";
+import type { AtlasDatabase, DbExecutor } from "../client.js";
 import { projects } from "../schema/index.js";
 import { recordAudit, type Actor } from "./audit-logs.js";
 
@@ -69,4 +69,31 @@ export function createProjectRepository(db: AtlasDatabase): ProjectRepository {
       return rows.map(toProject);
     },
   };
+}
+
+/**
+ * Lock a project row for the rest of the transaction (serialises per-project writes such as
+ * document versioning and run creation). Returns false if the project does not exist.
+ */
+export async function lockProject(executor: DbExecutor, projectId: string): Promise<boolean> {
+  const rows = await executor
+    .select({ id: projects.id })
+    .from(projects)
+    .where(eq(projects.id, projectId))
+    .for("update");
+  return rows.length > 0;
+}
+
+/** Set a project's status (idempotent). Returns false if the project does not exist. */
+export async function setProjectStatus(
+  executor: DbExecutor,
+  projectId: string,
+  status: "draft" | "active" | "archived",
+): Promise<boolean> {
+  const rows = await executor
+    .update(projects)
+    .set({ status })
+    .where(eq(projects.id, projectId))
+    .returning({ id: projects.id });
+  return rows.length > 0;
 }

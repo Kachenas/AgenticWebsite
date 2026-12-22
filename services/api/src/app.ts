@@ -2,12 +2,22 @@ import { randomUUID } from "node:crypto";
 
 import type { ApiError } from "@atlas/contracts";
 import type { Actor, ProjectRepository } from "@atlas/database";
+import type { AgentRegistry } from "@atlas/agents";
+import {
+  TaskCommandError,
+  WorkflowCommandError,
+  type TaskService,
+  type WorkflowEngine,
+} from "@atlas/orchestrator";
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from "fastify";
 
 import { HttpError } from "./errors.js";
 import type { ReadinessCheck } from "./readiness.js";
 import { registerHealthRoutes } from "./routes/health.js";
 import { registerProjectRoutes } from "./routes/projects.js";
+import { registerTaskRoutes } from "./routes/tasks.js";
+import { registerWorkflowRoutes } from "./routes/workflows.js";
+import type { WorkflowQueries } from "./workflows/queries.js";
 
 declare module "fastify" {
   interface FastifyRequest {
@@ -26,6 +36,10 @@ export interface AppDependencies {
   projects: ProjectRepository;
   readinessChecks: Readonly<Record<string, ReadinessCheck>>;
   resolveActor?: () => Actor;
+  /** Planning workflows (Phase 3); routes are registered only when provided. */
+  workflows?: { engine: WorkflowEngine; queries: WorkflowQueries };
+  /** Tasks and the agent registry (Phase 4); routes are registered only when provided. */
+  tasks?: { service: TaskService; registry: AgentRegistry; agentIds: ReadonlyMap<string, string> };
 }
 
 export interface AppOptions {
@@ -98,6 +112,22 @@ export async function buildApp(
   });
 
   app.setErrorHandler((error: unknown, request, reply) => {
+    if (error instanceof TaskCommandError) {
+      const status = { not_found: 404, conflict: 409, validation_error: 400 }[error.code];
+      return reply
+        .code(status)
+        .send(errorBody(request.id, error.code, error.message, error.issues));
+    }
+
+    if (error instanceof WorkflowCommandError) {
+      const status = { not_found: 404, conflict: 409, validation_error: 400, budget_exceeded: 409 }[
+        error.code
+      ];
+      return reply
+        .code(status)
+        .send(errorBody(request.id, error.code, error.message, error.issues));
+    }
+
     if (error instanceof HttpError) {
       return reply
         .code(error.statusCode)
@@ -125,10 +155,20 @@ export async function buildApp(
       ? {}
       : { readinessTimeoutMs: options.readinessTimeoutMs }),
   });
-  registerProjectRoutes(app, {
-    projects: deps.projects,
-    resolveActor: deps.resolveActor ?? (() => LOCAL_USER_ACTOR),
-  });
+  const resolveActor = deps.resolveActor ?? (() => LOCAL_USER_ACTOR);
+  registerProjectRoutes(app, { projects: deps.projects, resolveActor });
+  if (deps.tasks) {
+    registerTaskRoutes(app, {
+      tasks: deps.tasks.service,
+      registry: deps.tasks.registry,
+      agentIds: deps.tasks.agentIds,
+      projects: deps.projects,
+      resolveActor,
+    });
+  }
+  if (deps.workflows) {
+    registerWorkflowRoutes(app, { ...deps.workflows, projects: deps.projects, resolveActor });
+  }
 
   await app.ready();
   return app;

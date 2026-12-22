@@ -478,10 +478,10 @@ Update this table as work is completed.
 | Phase | Status | Exit evidence |
 |---|---|---|
 | 0. Repository and decisions | Complete | Workspace, scripts, docs; `pnpm check` passes; ADR-001–003 accepted |
-| 1. Infrastructure/database | Implemented — pending review (ADR-004 proposed) | Migrations and persistence tests; `pnpm test:integration` passes |
-| 2. Project Manager agent | Not started | Valid plan from brief |
-| 3. LangGraph workflow | Not started | Pause/resume/recovery test |
-| 4. Specialist agents | Not started | Valid handoffs and task assignments |
+| 1. Infrastructure/database | Complete | Migrations and persistence tests; `pnpm test:integration` passes |
+| 2. Project Manager agent | Implemented — live model smoke test deferred until all phases are done | Valid plan from brief (fake provider); `pnpm test:integration` passes |
+| 3. LangGraph workflow | Complete | Pause/resume/recovery tests; restart-during-approval and kill -9 recovery verified |
+| 4. Specialist agents | Implemented — pending review (ADR-008 proposed) | Tasks from approved plan, cycle rejection, evidence-gated completion, scoped handoffs |
 | 5. Workspace/coding runtime | Not started | Isolated code execution |
 | 6. QA feedback loop | Not started | Browser tests and defect cycle |
 | 7. Office dashboard | Not started | Realtime project management UI |

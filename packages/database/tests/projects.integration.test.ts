@@ -43,7 +43,7 @@ afterAll(async () => {
 });
 
 describe("migrations", () => {
-  it("create all Phase 1 tables on a clean database", async () => {
+  it("create all tables on a clean database", async () => {
     const result = await testDb.db.execute<{ table_name: string }>(
       sql`select table_name from information_schema.tables where table_schema = 'public' order by table_name`,
     );
@@ -55,8 +55,12 @@ describe("migrations", () => {
       "artifacts",
       "audit_logs",
       "documents",
+      "model_usage",
       "projects",
+      "task_dependencies",
+      "task_events",
       "tasks",
+      "workflow_events",
       "workflow_runs",
     ]);
   });

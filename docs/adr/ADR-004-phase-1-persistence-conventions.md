@@ -1,8 +1,8 @@
 # ADR-004: Phase 1 persistence and API conventions
 
-- **Status:** Proposed — awaiting project owner approval
+- **Status:** Accepted
 - **Date:** 2026-12-18
-- **Deciders:** Technical lead (proposal); project owner (approval)
+- **Deciders:** Technical lead (proposal); project owner (approved 2026-12-18)
 
 ## Context
 

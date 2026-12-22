@@ -21,6 +21,21 @@ export function notFound(message: string): HttpError {
   return new HttpError(404, "not_found", message);
 }
 
+export function conflict(message: string): HttpError {
+  return new HttpError(409, "conflict", message);
+}
+
+export function budgetExceeded(message: string): HttpError {
+  return new HttpError(409, "budget_exceeded", message);
+}
+
+export function badRequest(
+  message: string,
+  issues?: { path: string; message: string }[],
+): HttpError {
+  return new HttpError(400, "validation_error", message, issues);
+}
+
 /** Parse untrusted input with a Zod schema, throwing a 400 with field-level issues on failure. */
 export function parseOrThrow<TSchema extends z.ZodType>(
   schema: TSchema,

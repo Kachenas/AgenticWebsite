@@ -35,6 +35,11 @@ export function createConfig({ tsconfigRootDir }) {
       },
     },
     {
+      // Tests may assert presence with `!`; a wrong assumption fails the test loudly.
+      files: ["**/*.test.ts", "tests/**/*.ts"],
+      rules: { "@typescript-eslint/no-non-null-assertion": "off" },
+    },
+    {
       files: ["**/*.js", "**/*.mjs"],
       languageOptions: { globals: { ...globals.node } },
     },

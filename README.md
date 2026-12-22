@@ -4,9 +4,10 @@ A local-first, agentic website-development system: **Atlas Engine** (projects, w
 tools, isolated workspaces, events, approvals) and **Atlas Office** (management dashboard and,
 later, a 3D office that visualizes real agent state).
 
-> **Current phase:** 1 — Local infrastructure and database. The API can create and retrieve
-> projects in PostgreSQL; no agents yet.
-> See [IMPLEMENTATION_PLAN.md](./IMPLEMENTATION_PLAN.md) §7 for progress.
+> **Current phase:** 4 — Tasks and specialist agents. Approving a plan creates owned, dependency-ordered
+> tasks; completion requires evidence for every acceptance criterion; each task has a structured,
+> context-scoped handoff for its agent. All seven agent roles are registered (only the Project
+> Manager executes so far).
 
 ## Source-of-truth documents
 
@@ -39,6 +40,16 @@ pnpm infra:up           # start PostgreSQL (127.0.0.1:5442) and Redis (127.0.0.1
 pnpm db:migrate         # apply database migrations
 pnpm dev:api            # API on http://127.0.0.1:3000 (watch mode)
 ```
+
+### Model provider
+
+The Project Manager calls Claude (`claude-opus-5-5`, high effort by default; see `.env.example`).
+Sign in once with the Anthropic CLI (`ant auth login`), which needs no key, or set
+`ANTHROPIC_API_KEY` in `.env`. To work offline at no cost, set `AI_PROVIDER=fake`: runs then
+return clearly labelled `[sample]` outputs.
+
+Each project has a model-spend budget (`DEFAULT_PROJECT_BUDGET_USD`, default $20); a typical plan
+costs roughly $0.15–0.40 on Opus 5.5.
 
 Try it:
 
@@ -74,11 +85,15 @@ Run a command in one workspace: `pnpm --filter @atlas/contracts test`.
 ```text
 apps/          # Vue 3 office app (Phase 7)
 services/
-  api/         # @atlas/api — Fastify HTTP API
+  api/           # @atlas/api — Fastify HTTP API and in-process planning runs
+  agent-runtime/ # @atlas/agent-runtime — provider-neutral model adapters (Anthropic, fake)
+  orchestrator/  # @atlas/orchestrator — LangGraph planning workflow and engine (ADR-007)
 packages/
+  agents/      # @atlas/agents — agent definitions, versioned prompts, output validation
   config/      # @atlas/config — shared tsconfig + ESLint flat config
   contracts/   # @atlas/contracts — shared Zod schemas and types
   database/    # @atlas/database — Drizzle schema, migrations (drizzle/), repositories
+  storage/     # @atlas/storage — document storage adapter (local filesystem)
 docs/
   adr/         # Architecture Decision Records
   security/    # Security notes
@@ -88,15 +103,47 @@ storage/       # Local runtime data (gitignored, created at runtime)
 New packages are added only when they have a real consumer (ARCHITECTURE.md §3). Follow the
 `@atlas/contracts` pattern described in [ADR-002](./docs/adr/ADR-002-monorepo-tooling-and-conventions.md).
 
-## API (Phase 1)
+## API
 
-| Method | Path                   | Description                                     |
-| ------ | ---------------------- | ----------------------------------------------- |
-| GET    | `/health`              | Liveness; does not check dependencies           |
-| GET    | `/ready`               | Readiness of PostgreSQL and Redis (503 if down) |
-| POST   | `/projects`            | Create a project `{ name, description? }` → 201 |
-| GET    | `/projects?limit=50`   | List projects, newest first (limit 1–100)       |
-| GET    | `/projects/:projectId` | Get one project (404 if unknown)                |
+| Method | Path                                           | Description                                                                   |
+| ------ | ---------------------------------------------- | ----------------------------------------------------------------------------- |
+| GET    | `/health`                                      | Liveness; does not check dependencies                                         |
+| GET    | `/ready`                                       | Readiness of PostgreSQL and Redis (503 if down)                               |
+| POST   | `/projects`                                    | Create a project `{ name, description? }` → 201                               |
+| GET    | `/projects?limit=50`                           | List projects, newest first (limit 1–100)                                     |
+| GET    | `/projects/:projectId`                         | Get one project (404 if unknown)                                              |
+| POST   | `/projects/:projectId/workflows`               | Start a planning workflow `{ brief }` → 202                                   |
+| GET    | `/projects/:projectId/workflows`               | Workflow history, newest first                                                |
+| GET    | `/workflows/:workflowId`                       | Status, phase, `pendingAction`, summary ids, outcome                          |
+| GET    | `/workflows/:workflowId/events`                | Timeline (started, phase changes, waiting, decisions, …)                      |
+| POST   | `/workflows/:workflowId/clarifications`        | Answer questions `{ answers: [{ questionId, answer }] }` → 202                |
+| POST   | `/workflows/:workflowId/retry`                 | Retry after a failed agent step → 202                                         |
+| POST   | `/workflows/:workflowId/pause`                 | Pause at the next step boundary                                               |
+| POST   | `/workflows/:workflowId/resume`                | Resume a paused workflow → 202                                                |
+| POST   | `/workflows/:workflowId/cancel`                | Cancel (closes any pending approval)                                          |
+| GET    | `/projects/:projectId/approvals?status=`       | Approval inbox                                                                |
+| GET    | `/approvals/:approvalId`                       | One approval                                                                  |
+| POST   | `/approvals/:approvalId/decision`              | `{ decision: approve \| reject \| request_revision, comment? }` → 202         |
+| GET    | `/projects/:projectId/tasks?status=`           | Tasks with owner, dependencies, criteria, evidence                            |
+| GET    | `/tasks/:taskId`                               | One task                                                                      |
+| GET    | `/tasks/:taskId/events`                        | Task history (created, assigned, status changes, dependency edits)            |
+| POST   | `/tasks/:taskId/transition`                    | `{ to, reason?, evidence? }`; completing needs a passing result per criterion |
+| PUT    | `/tasks/:taskId/assignment`                    | `{ agentKey }` reassign the owner                                             |
+| POST   | `/tasks/:taskId/dependencies`                  | `{ dependsOnTaskId }`; cycles are rejected (400)                              |
+| DELETE | `/tasks/:taskId/dependencies/:dependsOnTaskId` | Remove a dependency                                                           |
+| GET    | `/tasks/:taskId/handoff`                       | The structured handoff the owner would receive                                |
+| GET    | `/agents` · `/agents/:agentKey`                | Agent registry (definitions, tools, limits; no prompts)                       |
+| GET    | `/projects/:projectId/agent-runs`              | Agent run history (status, usage, errors)                                     |
+| GET    | `/agent-runs/:runId`                           | One agent run                                                                 |
+| GET    | `/projects/:projectId/documents?type=`         | Document metadata (brief, questions, answers, requirements, plan)             |
+| GET    | `/documents/:documentId`                       | Document metadata and JSON content                                            |
+
+**Flow:** a workflow is `running` while an agent works and `waiting` when it needs you;
+`pendingAction.type` says what for: `clarification` (answer the questions document), `approval`
+(decide on the plan), or `retry` (an agent step failed: provider error, invalid output,
+timeout, or budget). Approving makes the project `active`; requesting a revision sends your
+comment back to the Project Manager; rejecting ends the workflow. Duplicate or out-of-date
+commands return `409`.
 
 Errors share one shape: `{ "error": { "code", "message", "requestId", "issues?" } }`. Send
 `x-correlation-id` to correlate a request with its audit records.

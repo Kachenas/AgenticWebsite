@@ -8,6 +8,27 @@
       "when": 1797598734293,
       "tag": "0000_initial_core_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797601154149,
+      "tag": "0001_planning_runs_documents_usage",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797602784403,
+      "tag": "0002_workflows_approvals_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797606291788,
+      "tag": "0003_tasks_dependencies_events",
+      "breakpoints": true
     }
   ]
 }

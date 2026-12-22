@@ -2,7 +2,7 @@
   "name": "project-atlas",
   "version": "0.0.0",
   "private": true,
-  "description": "Project Atlas — local-first agentic website-development system.",
+  "description": "Project Atlas \u2014 local-first agentic website-development system.",
   "type": "module",
   "packageManager": "pnpm@11.29.1",
   "engines": {
@@ -23,7 +23,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "clean": "turbo run clean",
-    "test:integration": "turbo run test:integration"
+    "test:integration": "turbo run test:integration --continue"
   },
   "devDependencies": {
     "prettier": "^3.10.3",

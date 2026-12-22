@@ -2,6 +2,13 @@ import {
   ACTOR_TYPES,
   AGENT_STATUSES,
   APPROVAL_STATUSES,
+  DOCUMENT_TYPES,
+  PROJECT_MANAGER_OUTCOMES,
+  TERMINAL_AGENT_STATUSES,
+  ACTIVE_WORKFLOW_STATUSES,
+  WORKFLOW_EVENT_TYPES,
+  WORKFLOW_OUTCOMES,
+  TASK_EVENT_TYPES,
   PROJECT_STATUSES,
   TASK_STATUSES,
   WORKFLOW_PHASES,
@@ -14,8 +21,12 @@ import {
   index,
   integer,
   jsonb,
+  numeric,
   pgTable,
+  primaryKey,
   text,
+  unique,
+  uniqueIndex,
   uuid,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
@@ -23,6 +34,13 @@ import {
 import { createdAt, id, inList, timestamptz, updatedAt } from "./helpers.js";
 
 type JsonObject = Record<string, unknown>;
+
+export interface AgentRunErrorJson {
+  failureClass: string;
+  code: string;
+  message: string;
+  retryable: boolean;
+}
 
 /*
  * Core Atlas tables (ARCHITECTURE.md §8, IMPLEMENTATION_PLAN.md Phase 1).
@@ -84,12 +102,27 @@ export const tasks = pgTable(
     status: text("status", { enum: TASK_STATUSES }).notNull().default("pending"),
     priority: integer("priority").notNull().default(0),
     acceptanceCriteria: jsonb("acceptance_criteria").$type<string[]>().notNull().default([]),
+    /** Workflow and approved plan document that created the task (ADR-008). */
+    workflowRunId: uuid("workflow_run_id").references((): AnyPgColumn => workflowRuns.id, {
+      onDelete: "restrict",
+    }),
+    sourceDocumentId: uuid("source_document_id").references((): AnyPgColumn => documents.id, {
+      onDelete: "restrict",
+    }),
+    /** Task id within the plan (e.g. "T3"); with `source_document_id` it makes creation idempotent. */
+    planKey: text("plan_key"),
+    milestoneKey: text("milestone_key"),
+    /** Evidence supplied when the task was completed (acceptance results, deliverables). */
+    completionEvidence: jsonb("completion_evidence").$type<JsonObject>(),
+    startedAt: timestamptz("started_at"),
+    completedAt: timestamptz("completed_at"),
     dueAt: timestamptz("due_at"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     index("tasks_project_status_idx").on(t.projectId, t.status),
+    uniqueIndex("tasks_source_plan_key_idx").on(t.sourceDocumentId, t.planKey),
     check("tasks_status_check", inList(t.status, TASK_STATUSES)),
     check(
       "tasks_not_own_parent_check",
@@ -107,8 +140,21 @@ export const workflowRuns = pgTable(
       .references(() => projects.id, { onDelete: "restrict" }),
     graphName: text("graph_name").notNull(),
     threadId: text("thread_id").notNull().unique("workflow_runs_thread_id_unique"),
+    graphVersion: text("graph_version"),
     status: text("status", { enum: WORKFLOW_RUN_STATUSES }).notNull().default("running"),
     currentPhase: text("current_phase", { enum: WORKFLOW_PHASES }).notNull().default("intake"),
+    /** Final result once completed (`approved` / `rejected`). */
+    outcome: text("outcome", { enum: WORKFLOW_OUTCOMES }),
+    /**
+     * Query mirror of what the workflow is waiting for (the LangGraph interrupt value). The
+     * checkpointer remains the source of truth for execution state (ADR-007).
+     */
+    pendingAction: jsonb("pending_action").$type<JsonObject>(),
+    /** Compact ids/counters for display; never document contents. */
+    summary: jsonb("summary").$type<JsonObject>().notNull().default({}),
+    pauseRequested: boolean("pause_requested").notNull().default(false),
+    error: jsonb("error").$type<JsonObject>(),
+    correlationId: text("correlation_id"),
     startedAt: timestamptz("started_at").notNull().defaultNow(),
     endedAt: timestamptz("ended_at"),
     createdAt: createdAt(),
@@ -118,6 +164,16 @@ export const workflowRuns = pgTable(
     index("workflow_runs_project_status_idx").on(t.projectId, t.status),
     check("workflow_runs_status_check", inList(t.status, WORKFLOW_RUN_STATUSES)),
     check("workflow_runs_phase_check", inList(t.currentPhase, WORKFLOW_PHASES)),
+    check(
+      "workflow_runs_outcome_check",
+      sql`${t.outcome} is null or ${inList(t.outcome, WORKFLOW_OUTCOMES)}`,
+    ),
+    // One active planning workflow per project.
+    uniqueIndex("workflow_runs_one_active_per_project_idx")
+      .on(t.projectId, t.graphName)
+      .where(
+        sql`${t.status} in (${sql.raw(ACTIVE_WORKFLOW_STATUSES.map((s) => `'${s}'`).join(", "))})`,
+      ),
   ],
 );
 
@@ -138,15 +194,42 @@ export const agentRuns = pgTable(
     provider: text("provider").notNull(),
     model: text("model").notNull(),
     status: text("status", { enum: AGENT_STATUSES }).notNull().default("queued"),
+    /** Result kind once completed (e.g. `plan`, `clarification_needed`). */
+    outcome: text("outcome", { enum: PROJECT_MANAGER_OUTCOMES }),
+    promptVersion: text("prompt_version"),
+    correlationId: text("correlation_id"),
+    /** Compact, validated input references (document ids), never document contents. */
+    input: jsonb("input").$type<JsonObject>().notNull().default({}),
+    /** Idempotency key of the workflow step that started this run (e.g. `analyze:2`). */
+    workflowStep: text("workflow_step"),
+    /** Attempt number for the step; a crash-interrupted step is retried as attempt + 1. */
+    attempt: integer("attempt").notNull().default(1),
     startedAt: timestamptz("started_at"),
     endedAt: timestamptz("ended_at"),
-    error: jsonb("error").$type<{ code: string; message: string; retryable: boolean }>(),
+    error: jsonb("error").$type<AgentRunErrorJson>(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     index("agent_runs_project_status_started_idx").on(t.projectId, t.status, t.startedAt),
+    index("agent_runs_project_created_idx").on(t.projectId, t.createdAt),
     check("agent_runs_status_check", inList(t.status, AGENT_STATUSES)),
+    check(
+      "agent_runs_outcome_check",
+      sql`${t.outcome} is null or ${inList(t.outcome, PROJECT_MANAGER_OUTCOMES)}`,
+    ),
+    // At most one active run per agent per project (ADR-006). Enforced by the database so
+    // concurrent submissions cannot both start.
+    uniqueIndex("agent_runs_workflow_step_attempt_idx").on(
+      t.workflowRunId,
+      t.workflowStep,
+      t.attempt,
+    ),
+    uniqueIndex("agent_runs_one_active_per_agent_idx")
+      .on(t.projectId, t.agentId)
+      .where(
+        sql`${t.status} not in (${sql.raw(TERMINAL_AGENT_STATUSES.map((s) => `'${s}'`).join(", "))})`,
+      ),
   ],
 );
 
@@ -158,6 +241,9 @@ export const approvals = pgTable(
       .notNull()
       .references(() => projects.id, { onDelete: "restrict" }),
     taskId: uuid("task_id").references(() => tasks.id, { onDelete: "restrict" }),
+    workflowRunId: uuid("workflow_run_id").references(() => workflowRuns.id, {
+      onDelete: "restrict",
+    }),
     requestedByType: text("requested_by_type", { enum: ACTOR_TYPES }).notNull(),
     requestedById: text("requested_by_id").notNull(),
     actionType: text("action_type").notNull(),
@@ -173,6 +259,10 @@ export const approvals = pgTable(
   },
   (t) => [
     index("approvals_project_status_created_idx").on(t.projectId, t.status, t.createdAt),
+    // At most one open approval per workflow.
+    uniqueIndex("approvals_one_pending_per_workflow_idx")
+      .on(t.workflowRunId)
+      .where(sql`${t.status} = 'pending'`),
     check("approvals_status_check", inList(t.status, APPROVAL_STATUSES)),
     check("approvals_requested_by_type_check", inList(t.requestedByType, ACTOR_TYPES)),
     check(
@@ -189,17 +279,26 @@ export const documents = pgTable(
     projectId: uuid("project_id")
       .notNull()
       .references(() => projects.id, { onDelete: "restrict" }),
-    type: text("type").notNull(),
+    type: text("type", { enum: DOCUMENT_TYPES }).notNull(),
     title: text("title").notNull(),
     storageUri: text("storage_uri").notNull(),
     version: integer("version").notNull().default(1),
+    contentType: text("content_type").notNull().default("application/json"),
+    sizeBytes: integer("size_bytes").notNull().default(0),
+    sha256: text("sha256"),
+    /** The agent run that produced this document, if any. */
+    agentRunId: uuid("agent_run_id").references(() => agentRuns.id, { onDelete: "restrict" }),
     createdByType: text("created_by_type", { enum: ACTOR_TYPES }).notNull(),
     createdById: text("created_by_id").notNull(),
     createdAt: createdAt(),
   },
   (t) => [
     index("documents_project_type_idx").on(t.projectId, t.type),
+    index("documents_agent_run_idx").on(t.agentRunId),
+    unique("documents_project_type_version_unique").on(t.projectId, t.type, t.version),
     check("documents_version_positive_check", sql`${t.version} >= 1`),
+    check("documents_size_nonnegative_check", sql`${t.sizeBytes} >= 0`),
+    check("documents_type_check", inList(t.type, DOCUMENT_TYPES)),
     check("documents_created_by_type_check", inList(t.createdByType, ACTOR_TYPES)),
   ],
 );
@@ -263,5 +362,114 @@ export const auditLogs = pgTable(
     index("audit_logs_project_created_idx").on(t.projectId, t.createdAt),
     index("audit_logs_target_idx").on(t.targetType, t.targetId),
     check("audit_logs_actor_type_check", inList(t.actorType, ACTOR_TYPES)),
+  ],
+);
+
+/** One row per model call (ARCHITECTURE.md §8.1 `model_usage`). */
+export const modelUsage = pgTable(
+  "model_usage",
+  {
+    id: id(),
+    agentRunId: uuid("agent_run_id")
+      .notNull()
+      .references(() => agentRuns.id, { onDelete: "restrict" }),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "restrict" }),
+    provider: text("provider").notNull(),
+    /** Model that served the call (may differ from the requested model after a fallback). */
+    model: text("model").notNull(),
+    requestedModel: text("requested_model").notNull(),
+    purpose: text("purpose").notNull(),
+    succeeded: boolean("succeeded").notNull(),
+    inputTokens: integer("input_tokens").notNull().default(0),
+    outputTokens: integer("output_tokens").notNull().default(0),
+    cachedTokens: integer("cached_tokens").notNull().default(0),
+    cacheWriteTokens: integer("cache_write_tokens").notNull().default(0),
+    /** Null when the model has no known price. */
+    estimatedCostUsd: numeric("estimated_cost_usd", { precision: 12, scale: 6, mode: "number" }),
+    pricingVersion: text("pricing_version").notNull(),
+    providerRequestId: text("provider_request_id"),
+    durationMs: integer("duration_ms"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("model_usage_agent_run_idx").on(t.agentRunId),
+    index("model_usage_project_created_idx").on(t.projectId, t.createdAt),
+  ],
+);
+
+/** Workflow timeline (ARCHITECTURE.md §9). Producers supply `id` so duplicates collide. */
+export const workflowEvents = pgTable(
+  "workflow_events",
+  {
+    id: uuid("id").primaryKey(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "restrict" }),
+    workflowRunId: uuid("workflow_run_id")
+      .notNull()
+      .references(() => workflowRuns.id, { onDelete: "restrict" }),
+    eventType: text("event_type", { enum: WORKFLOW_EVENT_TYPES }).notNull(),
+    schemaVersion: integer("schema_version").notNull().default(1),
+    payload: jsonb("payload").$type<JsonObject>().notNull().default({}),
+    actorType: text("actor_type", { enum: ACTOR_TYPES }).notNull(),
+    actorId: text("actor_id").notNull(),
+    correlationId: text("correlation_id"),
+    occurredAt: timestamptz("occurred_at").notNull().defaultNow(),
+    /** Monotonic order within the database, for stable timelines. */
+    sequence: integer("sequence").generatedAlwaysAsIdentity(),
+  },
+  (t) => [
+    index("workflow_events_workflow_sequence_idx").on(t.workflowRunId, t.sequence),
+    index("workflow_events_project_occurred_idx").on(t.projectId, t.occurredAt),
+    check("workflow_events_type_check", inList(t.eventType, WORKFLOW_EVENT_TYPES)),
+    check("workflow_events_actor_type_check", inList(t.actorType, ACTOR_TYPES)),
+  ],
+);
+
+/** Directed task dependencies: `task_id` cannot start until `depends_on_task_id` completes. */
+export const taskDependencies = pgTable(
+  "task_dependencies",
+  {
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "restrict" }),
+    dependsOnTaskId: uuid("depends_on_task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ name: "task_dependencies_pk", columns: [t.taskId, t.dependsOnTaskId] }),
+    index("task_dependencies_depends_on_idx").on(t.dependsOnTaskId),
+    check("task_dependencies_not_self_check", sql`${t.taskId} <> ${t.dependsOnTaskId}`),
+  ],
+);
+
+/** Task timeline: creation, assignment, status changes, dependency edits. */
+export const taskEvents = pgTable(
+  "task_events",
+  {
+    id: uuid("id").primaryKey(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "restrict" }),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "restrict" }),
+    eventType: text("event_type", { enum: TASK_EVENT_TYPES }).notNull(),
+    payload: jsonb("payload").$type<JsonObject>().notNull().default({}),
+    actorType: text("actor_type", { enum: ACTOR_TYPES }).notNull(),
+    actorId: text("actor_id").notNull(),
+    correlationId: text("correlation_id"),
+    occurredAt: timestamptz("occurred_at").notNull().defaultNow(),
+    sequence: integer("sequence").generatedAlwaysAsIdentity(),
+  },
+  (t) => [
+    index("task_events_task_sequence_idx").on(t.taskId, t.sequence),
+    index("task_events_project_occurred_idx").on(t.projectId, t.occurredAt),
+    check("task_events_type_check", inList(t.eventType, TASK_EVENT_TYPES)),
+    check("task_events_actor_type_check", inList(t.actorType, ACTOR_TYPES)),
   ],
 );

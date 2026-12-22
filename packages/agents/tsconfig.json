@@ -1,0 +1,7 @@
+{
+  "extends": "@atlas/config/tsconfig/node-library.json",
+  "compilerOptions": {
+    "rootDir": "."
+  },
+  "include": ["src", "*.config.ts"]
+}

@@ -14,6 +14,21 @@ export const apiEnvSchema = z.object({
   LOG_LEVEL: z.enum(LOG_LEVELS).default("info"),
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
   REDIS_URL: z.url({ protocol: /^rediss?$/ }),
+
+  /**
+   * Model provider. `fake` returns labelled sample outputs without network calls (offline UI
+   * work and tests). Anthropic credentials are resolved by the SDK itself (ANTHROPIC_API_KEY
+   * or an `ant auth login` profile) and are deliberately not read or logged here.
+   */
+  AI_PROVIDER: z.enum(["anthropic", "fake"]).default("anthropic"),
+  PM_MODEL: z.string().min(1).default("claude-opus-5-5"),
+  PM_EFFORT: z.enum(["low", "medium", "high", "xhigh", "max"]).default("high"),
+  PM_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(1_024).max(128_000).default(32_000),
+
+  /** Root for documents and artifacts; relative paths resolve from the repository root. */
+  STORAGE_ROOT: z.string().min(1).default("./storage"),
+  DEFAULT_TASK_TIMEOUT_SECONDS: z.coerce.number().int().min(30).max(7_200).default(1_800),
+  DEFAULT_PROJECT_BUDGET_USD: z.coerce.number().positive().max(10_000).default(20),
 });
 
 export type ApiEnv = z.infer<typeof apiEnvSchema>;

@@ -4,6 +4,8 @@ import { z } from "zod";
 export const API_ERROR_CODES = [
   "validation_error",
   "not_found",
+  "conflict",
+  "budget_exceeded",
   "service_unavailable",
   "internal_error",
 ] as const;
