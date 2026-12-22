@@ -4,10 +4,11 @@ A local-first, agentic website-development system: **Atlas Engine** (projects, w
 tools, isolated workspaces, events, approvals) and **Atlas Office** (management dashboard and a
 3D office that visualizes real agent state).
 
-> **Current phase:** 9 — Observability, budgets, and evaluations (next). Phases 0–8 are
-> complete: planning with the Project Manager, tasks and specialist agents, isolated developer
-> workspaces, independent QA with a bounded fix loop, the realtime office dashboard, and the 3D
-> office. The Project Manager, Developer, and QA agents execute; the other roles are registered.
+> **Current phase:** 9 — Observability, budgets, and evaluations (implemented, ADR-014
+> proposed). Phases 0–8 are complete: planning with the Project Manager, tasks and specialist
+> agents, isolated developer workspaces, independent QA with a bounded fix loop, the realtime
+> office dashboard, and the 3D office. The Project Manager, Developer, and QA agents execute;
+> the other roles are registered.
 
 ## Source-of-truth documents
 
@@ -103,6 +104,24 @@ The models in `apps/office/src/office3d/assets/` are generated from code; after 
 layout or the avatar, run `pnpm --filter @atlas/office assets:build` and commit the GLBs (a test
 fails when they are stale). See ADR-013.
 
+### Monitoring, budgets, and evaluations (Phase 9)
+
+Open **Monitoring** in the office for component heartbeats (stale ones mean a process stopped
+beating), work in progress, stuck runs, agent and tool statistics, spend against budgets, recent
+traces, and evaluation results. Every request returns an `x-trace-id`; a task's **Trace** link
+shows the waterfall from the API request through workflow steps, agent runs, and model calls to
+each tool call. Traces are stored in PostgreSQL for `SPAN_RETENTION_DAYS`; set
+`OTEL_EXPORTER_OTLP_ENDPOINT` to also export them (and metrics) to a collector. LangSmith is off
+unless `LANGSMITH_TRACING=true` with a key. Prompts and outputs are never recorded in spans.
+
+Each project has a model-spend budget (the default, or its own: **Change budget** on the
+project's overview, owner only, audited). At 80% the office warns; at 100% new agent work is
+refused with `budget_exceeded` until the budget is raised.
+
+`pnpm eval` runs the agent evaluation suites offline (replayed reference replies through the
+agents' real validation and repair code) and stores the results; repeated runs produce the same
+fingerprint. See ADR-014.
+
 ## Commands
 
 | Command                        | What it does                                                         |
@@ -113,6 +132,7 @@ fails when they are stale). See ADR-013.
 | `pnpm test`                    | Vitest unit tests (no infrastructure needed)                         |
 | `pnpm test:integration`        | Integration tests against PostgreSQL/Redis (`infra:up` first)        |
 | `pnpm test:e2e`                | Office in a real browser against the API (builds the office; Docker) |
+| `pnpm eval`                    | Run agent evaluation suites offline and store the results            |
 | `pnpm format`                  | Format with Prettier                                                 |
 | `pnpm format:check`            | Verify formatting                                                    |
 | `pnpm check`                   | typecheck + lint + test + format check (pre-commit gate)             |
@@ -138,6 +158,8 @@ packages/
   config/      # @atlas/config — shared tsconfig + ESLint flat config
   contracts/   # @atlas/contracts — shared Zod schemas and types
   database/    # @atlas/database — Drizzle schema, migrations (drizzle/), repositories
+  evaluations/ # @atlas/evaluations — agent evaluation datasets, graders, runner (`pnpm eval`)
+  observability/ # @atlas/observability — logs, tracing, metrics, heartbeats (ADR-014)
   storage/     # @atlas/storage — document storage adapter (local filesystem)
   tools/       # @atlas/tools — validated agent tools, server-side authorization, audit
   workspace/   # @atlas/workspace — workspace provider, Docker broker, command policy (ADR-009)

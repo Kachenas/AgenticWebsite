@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { ApiError } from "@atlas/contracts";
 import type { Actor, ProjectRepository } from "@atlas/database";
 import type { AgentRegistry } from "@atlas/agents";
+import { REDACT_PATHS, loggerOptions } from "@atlas/observability";
 import {
   DeveloperCommandError,
   QaCommandError,
@@ -22,6 +23,7 @@ import Fastify, {
 } from "fastify";
 
 import { registerAuth, type AuthConfig } from "./auth.js";
+import { registerTracing } from "./telemetry.js";
 import { HttpError } from "./errors.js";
 import { RealtimeGateway } from "./realtime/gateway.js";
 import {
@@ -29,6 +31,7 @@ import {
   type PublisherOptions,
   type PublisherSource,
 } from "./realtime/publisher.js";
+import { registerMonitoringRoutes, type MonitoringRouteOptions } from "./routes/monitoring.js";
 import { registerOfficeRoutes } from "./routes/office.js";
 import type { ReadinessCheck } from "./readiness.js";
 import { registerExecutionRoutes } from "./routes/execution.js";
@@ -75,6 +78,8 @@ export interface AppDependencies {
     developer: DeveloperExecutionService;
     qa?: QaService;
   };
+  /** Monitoring, budgets, traces, and evaluations (Phase 9, ADR-014). */
+  monitoring?: Omit<MonitoringRouteOptions, "projects" | "resolveActor">;
 }
 
 export interface AppOptions {
@@ -87,17 +92,11 @@ export function createLoggerOptions(options: {
   level: string;
   pretty: boolean;
 }): Exclude<FastifyServerOptions["logger"], boolean | undefined> {
+  // Shared Atlas logger options: secret redaction and trace ids on every line (ADR-014).
+  const base = loggerOptions({ level: options.level });
   return {
-    level: options.level,
-    redact: {
-      paths: [
-        "req.headers.authorization",
-        "req.headers.cookie",
-        'req.headers["x-api-key"]',
-        'res.headers["set-cookie"]',
-      ],
-      censor: "[REDACTED]",
-    },
+    ...base,
+    redact: { paths: [...REDACT_PATHS, 'req.headers["x-api-key"]'], censor: "[REDACTED]" },
     ...(options.pretty
       ? { transport: { target: "pino-pretty", options: { translateTime: "SYS:HH:MM:ss.l" } } }
       : {}),
@@ -145,6 +144,7 @@ export async function buildApp(
     void reply.header("x-request-id", request.id);
     void reply.header("x-correlation-id", request.correlationId);
   });
+  registerTracing(app);
 
   const authenticator = await registerAuth(app, deps.auth);
 
@@ -242,6 +242,10 @@ export async function buildApp(
         resolveActor,
       });
     }
+  }
+
+  if (deps.monitoring) {
+    registerMonitoringRoutes(app, { ...deps.monitoring, projects: deps.projects, resolveActor });
   }
 
   if (deps.realtime) {

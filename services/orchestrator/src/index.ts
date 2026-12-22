@@ -56,3 +56,17 @@ export {
   type QaConfig,
   type QaServiceDeps,
 } from "./qa/service.js";
+export {
+  BUDGET_WARNING_FRACTION,
+  budgetExceededMessage,
+  projectBudget,
+  runAllowanceUsd,
+  type BudgetStatus,
+} from "./budget.js";
+export {
+  RunMonitor,
+  classifyRuns,
+  type RunHealth,
+  type RunHealthReason,
+  type RunMonitorOptions,
+} from "./monitor.js";

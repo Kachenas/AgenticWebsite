@@ -2,20 +2,32 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { tracedCodingRuntime, tracedProvider } from "@atlas/agent-runtime";
 import { createAgentRegistry } from "@atlas/agents";
 import {
   createDatabase,
   createProjectRepository,
   failInterruptedRuns,
+  insertSpans,
   listStreamEventsAfter,
+  liveInstanceIds,
   maxEventSequences,
+  upsertHeartbeats,
 } from "@atlas/database";
+import {
+  COMPONENTS,
+  HeartbeatRegistry,
+  INSTANCE_ID,
+  initTelemetry,
+  withoutRoutineReads,
+} from "@atlas/observability";
 import {
   DEVELOPER_KEY,
   DeveloperExecutionService,
   DocumentStore,
   QA_KEY,
   QaService,
+  RunMonitor,
   TaskService,
   WorkflowEngine,
   WorkspaceService,
@@ -61,6 +73,22 @@ const database = createDatabase({
   },
 });
 
+// LangSmith (ADR-014): LangGraph reads these variables itself. Unless Atlas's flag enables it,
+// force tracing off so no workflow data leaves the machine by accident (e.g. a stray legacy
+// LANGCHAIN_TRACING_V2 in the shell).
+if (!env.LANGSMITH_TRACING) {
+  process.env["LANGSMITH_TRACING"] = "false";
+  process.env["LANGCHAIN_TRACING_V2"] = "false";
+}
+
+// Tracing and metrics (ADR-014). Spans are stored in PostgreSQL for the office's trace view and,
+// only when an OTLP endpoint is configured, exported to a collector.
+const telemetry = initTelemetry({
+  serviceName: env.OTEL_SERVICE_NAME,
+  otlpEndpoint: env.OTEL_EXPORTER_OTLP_ENDPOINT ?? null,
+  spanSink: withoutRoutineReads({ write: (records) => insertSpans(database.db, records) }),
+});
+
 const redis = new Redis(env.REDIS_URL, {
   lazyConnect: true,
   // Fail fast instead of queueing commands while disconnected, so readiness reflects reality.
@@ -74,7 +102,7 @@ redis.on("error", (error) => {
 
 // Register every agent definition and its deployed version (AGENTS.md §11). The registry is
 // validated against the shared agent contract at construction and fails fast if invalid.
-const codingRuntime = createCodingRuntime(env.CODING_RUNTIME);
+const codingRuntime = tracedCodingRuntime(createCodingRuntime(env.CODING_RUNTIME));
 const registry = createAgentRegistry({
   provider: env.AI_PROVIDER,
   model: env.PM_MODEL,
@@ -91,9 +119,10 @@ if (!developerAgentId) throw new Error("full-stack-developer agent is not regist
 const qaAgentId = agentIds.get(QA_KEY);
 if (!qaAgentId) throw new Error("qa-engineer agent is not registered");
 
-// Agent runs cannot survive a restart: mark any left active as interrupted. Their workflows are
-// resumed from the last checkpoint by `engine.recover()` below, which retries the step (ADR-007).
-const interrupted = await failInterruptedRuns(database.db);
+// Agent runs cannot survive a restart: mark any left active as interrupted, unless another live
+// instance owns them (ADR-014). Their workflows are resumed from the last checkpoint by
+// `engine.recover()` below, which retries the step (ADR-007).
+const interrupted = await failInterruptedRuns(database.db, await liveInstanceIds(database.db));
 
 const checkpointer = await createCheckpointer(env.DATABASE_URL);
 const storage = new LocalFileStorage({ rootDir: path.resolve(REPO_ROOT, env.STORAGE_ROOT) });
@@ -104,7 +133,7 @@ const engine = new WorkflowEngine({
   documents,
   tasks,
   checkpointer: checkpointer.saver,
-  provider: createModelProvider(env.AI_PROVIDER),
+  provider: tracedProvider(createModelProvider(env.AI_PROVIDER)),
   agentId: projectManagerAgentId,
   config: {
     model: env.PM_MODEL,
@@ -196,7 +225,7 @@ const qa = new QaService({
   workspaces,
   developer,
   browser: new DockerBrowserRunner(env.QA_BROWSER_IMAGE ? { image: env.QA_BROWSER_IMAGE } : {}),
-  provider: createQaModelProvider(env.AI_PROVIDER),
+  provider: tracedProvider(createQaModelProvider(env.AI_PROVIDER)),
   agentId: qaAgentId,
   config: {
     model: env.QA_MODEL,
@@ -223,12 +252,45 @@ const qa = new QaService({
   },
 });
 
+// Stuck-run detection (ADR-014): orphaned runs are failed, stalled runs are reported.
+const runMonitor = new RunMonitor({
+  db: database.db,
+  intervalMs: env.RUN_MONITOR_INTERVAL_MS,
+  stallAfterMs: env.STALLED_RUN_MINUTES * 60_000,
+  spanRetentionMs: env.SPAN_RETENTION_DAYS * 86_400_000,
+  logger: {
+    info: (obj, msg) => {
+      app.log.info(obj, msg);
+    },
+    warn: (obj, msg) => {
+      app.log.warn(obj, msg);
+    },
+    error: (obj, msg) => {
+      app.log.error(obj, msg);
+    },
+  },
+});
+
 const app = await buildApp(
   {
     projects: createProjectRepository(database.db),
     workflows: { engine, queries: new WorkflowQueries(database.db, documents) },
     tasks: { service: tasks, registry, agentIds },
     execution: { workspaces, developer, qa },
+    monitoring: {
+      db: database.db,
+      defaultBudgetUsd: env.DEFAULT_PROJECT_BUDGET_USD,
+      runHealth: () =>
+        runMonitor.findings().map((f) => ({
+          ...f,
+          lastActivityAt: f.lastActivityAt?.toISOString() ?? null,
+        })),
+      telemetry: {
+        otlpExport: env.OTEL_EXPORTER_OTLP_ENDPOINT !== undefined,
+        langsmith: env.LANGSMITH_TRACING,
+        spanRetentionDays: env.SPAN_RETENTION_DAYS,
+      },
+    },
     auth: {
       mode: "token",
       accessToken: env.ATLAS_ACCESS_TOKEN,
@@ -258,6 +320,43 @@ const app = await buildApp(
     }),
   },
 );
+
+// Component heartbeats (ADR-014): every component of this process reports its state, so
+// failures and a dead process (stale heartbeats) are visible in the office.
+const heartbeats = new HeartbeatRegistry(
+  { write: (rows) => upsertHeartbeats(database.db, rows) },
+  INSTANCE_ID,
+  env.HEARTBEAT_INTERVAL_MS,
+  (message) => {
+    app.log.warn(message);
+  },
+);
+heartbeats.register(COMPONENTS.api, () => ({ status: "ok", details: { port: env.APP_PORT } }));
+heartbeats.register(COMPONENTS.workflowEngine, () => ({
+  status: "ok",
+  details: { activeSegments: engine.activeExecutions() },
+}));
+heartbeats.register(COMPONENTS.developer, () => ({
+  status: "ok",
+  details: { activeRuns: developer.activeRuns() },
+}));
+heartbeats.register(COMPONENTS.qa, () => ({
+  status: "ok",
+  details: { activeRuns: qa.activeRuns() },
+}));
+heartbeats.register(COMPONENTS.monitor, () => runMonitor.probe());
+const publisher = app.realtime?.publisher;
+if (publisher) heartbeats.register(COMPONENTS.realtime, () => publisher.health());
+
+if (env.LANGSMITH_TRACING) {
+  app.log.warn(
+    { project: env.LANGSMITH_PROJECT ?? "default" },
+    "LANGSMITH_TRACING=true: workflow inputs and outputs are sent to LangSmith",
+  );
+}
+if (env.OTEL_EXPORTER_OTLP_ENDPOINT) {
+  app.log.info({ endpoint: env.OTEL_EXPORTER_OTLP_ENDPOINT }, "exporting telemetry over OTLP");
+}
 
 if (interrupted.length > 0) {
   app.log.warn(
@@ -298,6 +397,7 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
   forceExit.unref();
 
   try {
+    await runMonitor.stop();
     await app.close();
     // QA and developer runs record themselves as interrupted; developer tasks are blocked.
     await qa.shutdown();
@@ -306,6 +406,9 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
     // Abort in-flight steps (workflows stay `running` and are recovered on the next start).
     await engine.shutdown();
     await checkpointer.close();
+    // Record a clean stop (not a failure) and flush spans before the pool closes.
+    await heartbeats.stop();
+    await telemetry.shutdown().catch(() => undefined);
     await Promise.allSettled([database.close(), redis.quit()]);
   } finally {
     clearTimeout(forceExit);
@@ -322,9 +425,13 @@ try {
   await qa.shutdown();
   await developer.shutdown();
   await engine.shutdown();
+  await telemetry.shutdown().catch(() => undefined);
   await Promise.allSettled([checkpointer.close(), database.close(), redis.quit()]);
   process.exit(1);
 }
+
+heartbeats.start();
+runMonitor.start();
 
 // Resume workflows that were mid-step when the previous process stopped.
 const recovered = await engine.recover();

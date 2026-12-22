@@ -57,6 +57,27 @@ describe("loadEnv", () => {
     );
   });
 
+  it("keeps telemetry local unless configured, and LangSmith off unless explicitly enabled", () => {
+    expect(loadEnv({ ...valid, LANGSMITH_API_KEY: "", LANGSMITH_TRACING: "false" })).toMatchObject({
+      LANGSMITH_TRACING: false,
+      SPAN_RETENTION_DAYS: 7,
+      HEARTBEAT_INTERVAL_MS: 10_000,
+      STALLED_RUN_MINUTES: 10,
+    });
+    expect(loadEnv(valid).OTEL_EXPORTER_OTLP_ENDPOINT).toBeUndefined();
+    expect(loadEnv(valid).LANGSMITH_API_KEY).toBeUndefined();
+    expect(() => loadEnv({ ...valid, LANGSMITH_TRACING: "true" })).toThrow(
+      /LANGSMITH_API_KEY is invalid/,
+    );
+    expect(
+      loadEnv({ ...valid, LANGSMITH_TRACING: "true", LANGSMITH_API_KEY: "lsv2-key" })
+        .LANGSMITH_TRACING,
+    ).toBe(true);
+    expect(() => loadEnv({ ...valid, OTEL_EXPORTER_OTLP_ENDPOINT: "grpc://collector" })).toThrow(
+      /OTEL_EXPORTER_OTLP_ENDPOINT is invalid/,
+    );
+  });
+
   it("coerces APP_PORT from a string", () => {
     expect(loadEnv({ ...valid, APP_PORT: "4000" }).APP_PORT).toBe(4000);
   });

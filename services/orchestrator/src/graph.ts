@@ -6,12 +6,21 @@ import {
   setProjectStatus,
   type AtlasDatabase,
 } from "@atlas/database";
+import { ATTR, withSpan } from "@atlas/observability";
 import type { BaseCheckpointSaver } from "@langchain/langgraph-checkpoint";
-import { Annotation, END, START, StateGraph, interrupt } from "@langchain/langgraph";
+import {
+  Annotation,
+  END,
+  START,
+  StateGraph,
+  interrupt,
+  isGraphInterrupt,
+} from "@langchain/langgraph";
 import { z } from "zod";
 
 import type { TaskService } from "./tasks/service.js";
 import {
+  ExecutionAbortedError,
   executeProjectManagerStep,
   type AbortReason,
   type AgentStepDeps,
@@ -263,15 +272,35 @@ export function buildPlanningGraph(deps: GraphDeps, checkpointer: BaseCheckpoint
     return { phase: "completed" as const };
   };
 
+  /**
+   * One span per step (ADR-014). Interrupts (waiting for a human) and cancellations are control
+   * flow, not failures.
+   */
+  const traced =
+    <R>(name: string, step: (state: PlanningStateValue) => Promise<R>) =>
+    (state: PlanningStateValue): Promise<R> =>
+      withSpan(
+        `workflow.node ${name}`,
+        {
+          attributes: {
+            [ATTR.projectId]: state.projectId,
+            [ATTR.workflowRunId]: state.workflowRunId,
+            "atlas.workflow_phase": state.phase,
+          },
+          isExpected: (error) => isGraphInterrupt(error) || error instanceof ExecutionAbortedError,
+        },
+        () => step(state),
+      );
+
   return new StateGraph(PlanningState)
-    .addNode("intake", intake)
-    .addNode("analyze", analyze)
-    .addNode("await_clarification", awaitClarification)
-    .addNode("await_retry", awaitRetry)
-    .addNode("request_approval", requestApproval)
-    .addNode("await_approval", awaitApproval)
-    .addNode("finalize", finalize)
-    .addNode("close_rejected", closeRejected)
+    .addNode("intake", traced("intake", intake))
+    .addNode("analyze", traced("analyze", analyze))
+    .addNode("await_clarification", traced("await_clarification", awaitClarification))
+    .addNode("await_retry", traced("await_retry", awaitRetry))
+    .addNode("request_approval", traced("request_approval", requestApproval))
+    .addNode("await_approval", traced("await_approval", awaitApproval))
+    .addNode("finalize", traced("finalize", finalize))
+    .addNode("close_rejected", traced("close_rejected", closeRejected))
     .addEdge(START, "intake")
     .addEdge("intake", "analyze")
     .addConditionalEdges(

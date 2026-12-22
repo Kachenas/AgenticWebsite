@@ -15,6 +15,15 @@ import {
   schema,
   type AtlasDatabase,
 } from "@atlas/database";
+import {
+  ATTR,
+  SpanStatusCode,
+  activeTraceIds,
+  atlasMetrics,
+  context,
+  withSpan,
+  type Context,
+} from "@atlas/observability";
 import { WorkspaceError, WorkspaceOperationError, type WorkspaceSession } from "@atlas/workspace";
 import { eq } from "drizzle-orm";
 import type { z } from "zod";
@@ -149,6 +158,11 @@ function summariseInput(name: string, input: unknown): Record<string, unknown> {
 export class ToolExecutor {
   private readonly allowed: ReadonlySet<string>;
   private readonly pending = new Set<Promise<ToolResult>>();
+  /**
+   * Trace context of the run that created this executor. Coding runtimes may call tools from
+   * their own callbacks (outside the run's async context), so tool spans parent to this.
+   */
+  private readonly traceContext: Context = context.active();
 
   constructor(
     private readonly db: AtlasDatabase,
@@ -194,7 +208,34 @@ export class ToolExecutor {
     clearTimeout(timer);
   }
 
-  private async invoke(name: string, rawInput: unknown): Promise<ToolResult> {
+  private invoke(name: string, rawInput: unknown): Promise<ToolResult> {
+    return withSpan(
+      `tool ${name.slice(0, 100)}`,
+      {
+        parent: this.traceContext,
+        attributes: {
+          [ATTR.toolName]: name.slice(0, 100),
+          [ATTR.projectId]: this.context.projectId,
+          [ATTR.taskId]: this.context.taskId,
+          [ATTR.agentRunId]: this.context.agentRunId,
+          [ATTR.agentKey]: this.definition.key,
+          [ATTR.correlationId]: this.context.correlationId,
+        },
+      },
+      async (span) => {
+        const { result, status, durationMs } = await this.invokeTraced(name, rawInput);
+        span.setAttribute(ATTR.status, status);
+        if (status === "failed") span.setStatus({ code: SpanStatusCode.ERROR });
+        atlasMetrics().toolCall(name.slice(0, 100), status, durationMs);
+        return result;
+      },
+    );
+  }
+
+  private async invokeTraced(
+    name: string,
+    rawInput: unknown,
+  ): Promise<{ result: ToolResult; status: ToolCallStatus; durationMs: number }> {
     const startedAt = new Date();
     const started = performance.now();
     let outcome: Outcome;
@@ -216,6 +257,8 @@ export class ToolExecutor {
     }
 
     // Fail closed: a call that cannot be recorded is not reported as successful.
+    const durationMs = Math.round(performance.now() - started);
+    const ids = activeTraceIds();
     await recordToolCall(this.db, {
       projectId: this.context.projectId,
       agentRunId: this.context.agentRunId,
@@ -226,11 +269,13 @@ export class ToolExecutor {
       inputSummary: summariseInput(name, rawInput),
       outputSummary: outcome.outputSummary,
       error: outcome.result.ok ? null : outcome.result.error,
-      durationMs: Math.round(performance.now() - started),
+      durationMs,
       correlationId: this.context.correlationId,
+      traceId: ids?.traceId ?? null,
+      spanId: ids?.spanId ?? null,
       startedAt,
     });
-    return outcome.result;
+    return { result: outcome.result, status: outcome.status, durationMs };
   }
 
   private async authorize(name: string): Promise<void> {

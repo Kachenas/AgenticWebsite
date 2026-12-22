@@ -46,6 +46,7 @@ These decisions are the initial source of truth. Change them only through a docu
 | Browser QA isolation | Separate Playwright container sharing only the workspace loopback; no source mount (ADR-010) |
 | Authentication | Single local owner: access token exchanged for an HttpOnly session cookie; server-side role checks (ADR-011) |
 | Realtime delivery | Durable event tables as the outbox; Socket.IO notifications; clients re-fetch authoritative state (ADR-012) |
+| Observability and budgets | Traces from request to tool call stored in PostgreSQL, OTLP export and LangSmith opt-in; component heartbeats and stuck-run detection; per-project budgets refusing new work when exhausted; replayable, stored agent evaluations (ADR-014, proposed) |
 | 3D office | Lazy-loaded Three.js scene with an orthographic isometric camera; code-generated, committed glTF assets with validated naming conventions; avatar state derived only from persisted agent runs; floor-plan fallback (ADR-013) |
 
 ### 2.1 Decision boundaries
@@ -127,7 +128,7 @@ Start small and add roles only when there is a distinct responsibility and measu
 
 For the first vertical slice, implement only the Project Manager. Add the Designer and Developer after persistence, approvals, and workflow recovery are working. Add QA before claiming website generation is complete.
 
-Current execution status (Phase 8): the Project Manager, Full-stack Developer, and QA Engineer are executable. The UI/UX Designer, Software Architect, Code Reviewer, and DevOps Engineer are registered (definitions, prompts, output schemas) so plan tasks always have an owner, but are not executed yet. See `docs/adr/` for the decisions behind each.
+Current execution status (Phase 9): the Project Manager, Full-stack Developer, and QA Engineer are executable. The UI/UX Designer, Software Architect, Code Reviewer, and DevOps Engineer are registered (definitions, prompts, output schemas) so plan tasks always have an owner, but are not executed yet. See `docs/adr/` for the decisions behind each.
 
 ## 7. Engineering principles
 

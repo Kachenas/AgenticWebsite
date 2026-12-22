@@ -7,6 +7,12 @@ import {
   defectSchema,
   documentMetadataSchema,
   documentWithContentSchema,
+  evaluationRunDetailSchema,
+  evaluationRunSchema,
+  monitoringOverviewSchema,
+  projectBudgetSchema,
+  taskTraceSchema,
+  traceSchema,
   projectSchema,
   qaExecutionSchema,
   qaLoopSchema,
@@ -86,4 +92,20 @@ export const api = {
   run: (id: string) => request("GET", `/agent-runs/${id}`, agentRunSchema),
   toolCalls: (runId: string) => list(`/agent-runs/${runId}/tool-calls`, toolCallSchema),
   events: (projectId: string) => list(`/projects/${projectId}/events?limit=200`, atlasEventSchema),
+
+  // Monitoring, budgets, traces, evaluations (Phase 9, ADR-014)
+  monitoring: (windowHours = 24) =>
+    request(
+      "GET",
+      `/monitoring/overview?windowHours=${String(windowHours)}`,
+      monitoringOverviewSchema,
+    ),
+  budget: (projectId: string) =>
+    request("GET", `/projects/${projectId}/budget`, projectBudgetSchema),
+  setBudget: (projectId: string, limitUsd: number | null) =>
+    request("PUT", `/projects/${projectId}/budget`, projectBudgetSchema, { limitUsd }),
+  trace: (traceId: string) => request("GET", `/traces/${traceId}`, traceSchema),
+  taskTrace: (taskId: string) => request("GET", `/tasks/${taskId}/trace`, taskTraceSchema),
+  evaluations: () => list("/evaluations?limit=50", evaluationRunSchema),
+  evaluation: (id: string) => request("GET", `/evaluations/${id}`, evaluationRunDetailSchema),
 };

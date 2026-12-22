@@ -50,6 +50,13 @@
       "when": 1797909392699,
       "tag": "0006_event_sequences",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797922983854,
+      "tag": "0007_observability_budgets_evaluations",
+      "breakpoints": true
     }
   ]
 }

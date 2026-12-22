@@ -125,6 +125,14 @@ export class EventPublisher {
     }
   }
 
+  /** Heartbeat probe (ADR-014): degraded while polling fails. */
+  health(): { status: "ok" | "degraded" | "failed"; details: Record<string, number | boolean> } {
+    return {
+      status: this.timer === null ? "failed" : this.failing ? "degraded" : "ok",
+      details: { polling: this.timer !== null, ...this.watermarks() },
+    };
+  }
+
   /** Watermark per stream (tests and diagnostics). */
   watermarks(): Record<string, number> {
     return Object.fromEntries(

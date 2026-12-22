@@ -57,7 +57,6 @@ import {
   listArtifacts,
   listDefects,
   listQaLoops,
-  projectSpendUsd,
   recordAudit,
   recordModelUsage,
   recordTaskEvents,
@@ -74,6 +73,14 @@ import {
   type TaskEventInput,
   type TaskRecord,
 } from "@atlas/database";
+import {
+  ATTR,
+  COMPONENTS,
+  INSTANCE_ID,
+  activeTraceIds,
+  atlasMetrics,
+  withSpan,
+} from "@atlas/observability";
 import type { ObjectStorage } from "@atlas/storage";
 import {
   WorkspaceError,
@@ -89,7 +96,9 @@ import { and, desc, eq, inArray, notInArray } from "drizzle-orm";
 import { z } from "zod";
 
 import type { Logger } from "../agent-step.js";
+import { budgetExceededMessage, projectBudget } from "../budget.js";
 import type { DeveloperExecutionService } from "../developer/service.js";
+import { observeRun } from "../observe.js";
 import { pendingDocument, type DocumentStore } from "../documents.js";
 import type { TaskService } from "../tasks/service.js";
 import type { WorkspaceService } from "../workspaces/service.js";
@@ -533,6 +542,11 @@ export class QaService {
   // ---------------------------------------------------------------- lifecycle
 
   /** Wait until no QA run, developer run, or loop step is in progress (tests and shutdown). */
+  /** Number of QA runs executing in this process. */
+  activeRuns(): number {
+    return this.inFlight.size;
+  }
+
   async idle(): Promise<void> {
     for (;;) {
       await Promise.allSettled([...this.inFlight.values()].map((e) => e.promise));
@@ -741,12 +755,10 @@ export class QaService {
   // ---------------------------------------------------------------- runs
 
   private async assertBudget(projectId: string): Promise<void> {
-    const spent = await projectSpendUsd(this.deps.db, projectId);
-    if (spent >= this.deps.config.projectBudgetUsd) {
-      throw new QaCommandError(
-        "budget_exceeded",
-        `Project model spend ($${spent.toFixed(2)}) has reached its budget ($${this.deps.config.projectBudgetUsd.toFixed(2)})`,
-      );
+    const budget = await projectBudget(this.deps.db, projectId, this.deps.config.projectBudgetUsd);
+    if (budget.exhausted) {
+      atlasMetrics().budgetStop("project", COMPONENTS.qa);
+      throw new QaCommandError("budget_exceeded", budgetExceededMessage(budget));
     }
   }
 
@@ -800,6 +812,8 @@ export class QaService {
         promptVersion: definition.promptVersion,
         correlationId,
         input,
+        traceId: activeTraceIds()?.traceId ?? null,
+        instanceId: INSTANCE_ID,
       });
     } catch (error) {
       if (getPgErrorDetails(error)?.code === PG_ERROR_CODES.uniqueViolation) {
@@ -817,7 +831,9 @@ export class QaService {
       reason: null,
       promise: Promise.resolve(),
     };
-    entry.promise = this.execute(run, task, input, correlationId, entry).finally(() => {
+    entry.promise = observeRun(db, run, QA_KEY, COMPONENTS.qa, () =>
+      this.execute(run, task, input, correlationId, entry),
+    ).finally(() => {
       this.inFlight.delete(run.id);
       if (options.loopId) this.schedule(options.loopId);
     });
@@ -917,17 +933,28 @@ export class QaService {
         input.preview,
       );
       previewStarted = true;
-      const output = await this.deps.browser.run({
-        runId: run.id,
-        workspaceId: workspace.id,
-        baseUrl: preview.baseUrl,
-        plan,
-        artifactDir: scratch,
-        stepTimeoutMs: config.stepTimeoutMs,
-        caseTimeoutMs: config.caseTimeoutMs,
-        timeoutMs: Math.max(10_000, config.runTimeoutMs - (Date.now() - started)),
-        signal,
-      });
+      const output = await withSpan(
+        "browser.run",
+        {
+          attributes: {
+            [ATTR.agentRunId]: run.id,
+            [ATTR.taskId]: task.id,
+            "atlas.test_cases": plan.cases.length,
+          },
+        },
+        () =>
+          this.deps.browser.run({
+            runId: run.id,
+            workspaceId: workspace.id,
+            baseUrl: preview.baseUrl,
+            plan,
+            artifactDir: scratch,
+            stepTimeoutMs: config.stepTimeoutMs,
+            caseTimeoutMs: config.caseTimeoutMs,
+            timeoutMs: Math.max(10_000, config.runTimeoutMs - (Date.now() - started)),
+            signal,
+          }),
+      );
       await stopPreview(workspaces.provider, workspace.id);
       previewStarted = false;
 

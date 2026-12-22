@@ -30,6 +30,8 @@ export interface CreateWorkflowRunInput {
   threadId: string;
   correlationId: string;
   summary: Json;
+  /** W3C traceparent of the starting request (ADR-014). */
+  traceparent?: string | null;
 }
 
 /** Fails with a unique violation on `workflow_runs_one_active_per_project_idx` if one is active. */

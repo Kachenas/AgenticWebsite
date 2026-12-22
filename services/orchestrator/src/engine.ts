@@ -27,7 +27,6 @@ import {
   getWorkflowRun,
   listWorkflowRunsByStatus,
   lockProject,
-  projectSpendUsd,
   recordAudit,
   recordWorkflowEvent,
   transitionAgentRun,
@@ -36,10 +35,20 @@ import {
   type DbExecutor,
   type WorkflowRunRow,
 } from "@atlas/database";
+import {
+  ATTR,
+  COMPONENTS,
+  activeTraceIds,
+  activeTraceparent,
+  atlasMetrics,
+  linkTo,
+  withSpan,
+} from "@atlas/observability";
 import { Command } from "@langchain/langgraph";
 import type { BaseCheckpointSaver } from "@langchain/langgraph-checkpoint";
 
 import { ExecutionAbortedError, type AbortReason, type AgentStepDeps } from "./agent-step.js";
+import { budgetExceededMessage, projectBudget } from "./budget.js";
 import {
   clarificationRequestContentSchema,
   pendingDocument,
@@ -131,15 +140,18 @@ export class WorkflowEngine {
     );
   }
 
+  /** Workflow segments executing in this process (heartbeat details). */
+  activeExecutions(): number {
+    return this.executions.size;
+  }
+
   // ------------------------------------------------------------------ commands
 
   async start(projectId: string, brief: string, ctx: RequestContext): Promise<WorkflowRun> {
-    const spent = await projectSpendUsd(this.deps.db, projectId);
-    if (spent >= this.deps.config.projectBudgetUsd) {
-      throw new WorkflowCommandError(
-        "budget_exceeded",
-        `Project model spend ($${spent.toFixed(2)}) has reached its budget ($${this.deps.config.projectBudgetUsd.toFixed(2)})`,
-      );
+    const budget = await projectBudget(this.deps.db, projectId, this.deps.config.projectBudgetUsd);
+    if (budget.exhausted) {
+      atlasMetrics().budgetStop("project", COMPONENTS.workflowEngine);
+      throw new WorkflowCommandError("budget_exceeded", budgetExceededMessage(budget));
     }
 
     const workflowRunId = randomUUID();
@@ -159,6 +171,7 @@ export class WorkflowEngine {
           graphVersion: PROJECT_PLANNING_GRAPH_VERSION,
           threadId: workflowRunId,
           correlationId: ctx.correlationId,
+          traceparent: activeTraceparent(),
           summary: { briefDocumentId: briefDoc.id, clarificationRounds: 0, revisions: 0 },
         });
         await this.event(
@@ -524,37 +537,61 @@ export class WorkflowEngine {
     if (workflow?.status !== "running") return;
 
     const controller = new AbortController();
-    const done = (async () => {
-      try {
-        const stream = await this.graph.stream(input, {
-          configurable: { thread_id: workflow.threadId },
-          recursionLimit: 100,
-          streamMode: "updates" as const,
-          // Persist each step's checkpoint before the next step starts, so a crash never loses
-          // a completed step and `getState()` is never behind the stream (ADR-007).
-          durability: "sync" as const,
-        });
-        for await (const _update of stream) {
-          await this.sync(workflowRunId, { final: false });
-        }
-        await this.sync(workflowRunId, { final: true });
-      } catch (error) {
-        if (error instanceof ExecutionAbortedError || controller.signal.aborted) {
-          this.deps.logger.info(
-            { workflowRunId, reason: controller.signal.reason as unknown },
-            "workflow execution stopped",
-          );
-          return;
-        }
-        this.deps.logger.error({ err: error, workflowRunId }, "workflow execution failed");
-        await this.failWorkflow(workflowRunId, error);
-      }
-    })();
+    // One span per execution segment: a child of the request that resumed the workflow (if any),
+    // linked to the trace of the request that started it (ADR-014).
+    const origin = workflow.traceparent;
+    const current = activeTraceIds();
+    const done = withSpan(
+      `workflow.segment ${workflow.graphName}`,
+      {
+        attributes: {
+          [ATTR.projectId]: workflow.projectId,
+          [ATTR.workflowRunId]: workflow.id,
+          [ATTR.correlationId]: workflow.correlationId ?? undefined,
+          [ATTR.component]: COMPONENTS.workflowEngine,
+        },
+        root: current === null,
+        links: current && origin?.includes(current.traceId) ? [] : linkTo(origin),
+      },
+      () => this.runSegment(workflowRunId, workflow.threadId, input, controller),
+    );
     this.executions.set(workflowRunId, { controller, done });
     try {
       await done;
     } finally {
       this.executions.delete(workflowRunId);
+    }
+  }
+
+  private async runSegment(
+    workflowRunId: string,
+    threadId: string,
+    input: ResumeInput,
+    controller: AbortController,
+  ): Promise<void> {
+    try {
+      const stream = await this.graph.stream(input, {
+        configurable: { thread_id: threadId },
+        recursionLimit: 100,
+        streamMode: "updates" as const,
+        // Persist each step's checkpoint before the next step starts, so a crash never loses
+        // a completed step and `getState()` is never behind the stream (ADR-007).
+        durability: "sync" as const,
+      });
+      for await (const _update of stream) {
+        await this.sync(workflowRunId, { final: false });
+      }
+      await this.sync(workflowRunId, { final: true });
+    } catch (error) {
+      if (error instanceof ExecutionAbortedError || controller.signal.aborted) {
+        this.deps.logger.info(
+          { workflowRunId, reason: controller.signal.reason as unknown },
+          "workflow execution stopped",
+        );
+        return;
+      }
+      this.deps.logger.error({ err: error, workflowRunId }, "workflow execution failed");
+      await this.failWorkflow(workflowRunId, error);
     }
   }
 

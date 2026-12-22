@@ -96,7 +96,15 @@ const loop = computed(() => detail.data.value?.loops[0] ?? null);
         </article>
       </template>
 
-      <h3>Runs</h3>
+      <h3 class="row">
+        <span class="grow">Runs</span>
+        <RouterLink
+          class="small"
+          data-testid="task-trace-link"
+          :to="{ name: 'task-trace', params: { taskId: detail.data.value.task.id } }"
+          >Trace</RouterLink
+        >
+      </h3>
       <p v-if="detail.data.value.runs.length === 0" class="muted">No agent has run on this task.</p>
       <ul class="list compact">
         <li v-for="r in detail.data.value.runs" :key="r.id" class="row">

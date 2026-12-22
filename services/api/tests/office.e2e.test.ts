@@ -8,7 +8,13 @@ import { promisify } from "node:util";
 
 import { FakeProvider } from "@atlas/agent-runtime";
 import { createAgentRegistry } from "@atlas/agents";
-import { createProjectRepository, listStreamEventsAfter, maxEventSequences } from "@atlas/database";
+import {
+  createProjectRepository,
+  insertSpans,
+  listStreamEventsAfter,
+  maxEventSequences,
+  upsertHeartbeats,
+} from "@atlas/database";
 import {
   createTestDatabase,
   resolveTestAdminUrl,
@@ -22,6 +28,13 @@ import {
   registerAgents,
   type Checkpointer,
 } from "@atlas/orchestrator";
+import {
+  HeartbeatRegistry,
+  INSTANCE_ID,
+  initTelemetry,
+  withoutRoutineReads,
+  type Telemetry,
+} from "@atlas/observability";
 import { LocalFileStorage } from "@atlas/storage";
 import { DockerBrowserRunner } from "@atlas/workspace";
 import type { FastifyInstance } from "fastify";
@@ -45,6 +58,8 @@ const PREVIEW_PORT = 4180;
 const OFFICE_ORIGIN = `http://host.docker.internal:${String(PREVIEW_PORT)}`;
 
 let testDb: TestDatabase;
+let telemetry: Telemetry;
+let heartbeats: HeartbeatRegistry;
 let storageRoot: string;
 let outDir: string;
 let checkpointer: Checkpointer;
@@ -57,6 +72,17 @@ let paused = false;
 
 beforeAll(async () => {
   testDb = await createTestDatabase(resolveTestAdminUrl());
+  telemetry = initTelemetry({
+    serviceName: "atlas-api-e2e",
+    spanSink: withoutRoutineReads({ write: (records) => insertSpans(testDb.db, records) }),
+  });
+  heartbeats = new HeartbeatRegistry(
+    { write: (rows) => upsertHeartbeats(testDb.db, rows) },
+    INSTANCE_ID,
+    5_000,
+  );
+  heartbeats.register("api", () => ({ status: "ok" }));
+  heartbeats.register("workflow-engine", () => ({ status: "ok" }));
   storageRoot = await mkdtemp(path.join(tmpdir(), "atlas-e2e-docs-"));
   outDir = await mkdtemp(path.join(tmpdir(), "atlas-e2e-out-"));
   const registry = createAgentRegistry({ provider: "fake", model: "claude-opus-5-5" });
@@ -96,6 +122,12 @@ beforeAll(async () => {
       allowedOrigins: [OFFICE_ORIGIN],
       secureCookies: false,
     },
+    monitoring: {
+      db: testDb.db,
+      defaultBudgetUsd: 20,
+      runHealth: () => [],
+      telemetry: { otlpExport: false, langsmith: false, spanRetentionDays: 7 },
+    },
     realtime: {
       source: {
         maxSequences: () => maxEventSequences(testDb.db),
@@ -106,6 +138,7 @@ beforeAll(async () => {
     },
   });
   await app.listen({ host: "127.0.0.1", port: 0 });
+  heartbeats.start();
   const address = app.server.address();
   const apiPort = typeof address === "object" && address ? address.port : 0;
 
@@ -154,6 +187,8 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await heartbeats.stop();
+  await telemetry.shutdown();
   await office.close();
   await new Promise<void>((resolve) => {
     control.close(() => {
@@ -236,6 +271,7 @@ describe("Atlas Office in a real browser", () => {
       "avatar state follows backend runs",
       "performance measured",
       "3D asset failure falls back to the floor plan",
+      "monitoring: components, budgets, and a request trace",
       "signed out",
     ]);
     expect(await readdir(outDir)).toEqual(

@@ -135,7 +135,14 @@ const TEMPLATES: readonly DefinitionTemplate[] = [
       "approval.request",
     ],
     permissionPolicyId: "workspace-scoped-source.v1",
-    limits: { maxIterations: 20, maxToolCalls: 100, timeoutSeconds: 1_800 },
+    // Per-run spend cap (ADR-014), enforced by the coding runtime together with the remaining
+    // project budget.
+    limits: {
+      maxIterations: 20,
+      maxToolCalls: 100,
+      timeoutSeconds: 1_800,
+      maxEstimatedCostUsd: 5,
+    },
     completionCriteria: [
       "Acceptance criteria are implemented.",
       "No unrelated files are changed.",

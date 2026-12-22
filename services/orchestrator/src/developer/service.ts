@@ -29,7 +29,6 @@ import {
   getPgErrorDetails,
   getTask,
   listToolCalls,
-  projectSpendUsd,
   recordModelUsage,
   schema,
   transitionAgentRun,
@@ -40,6 +39,7 @@ import {
   type ToolCallRow,
   type WorkspaceRow,
 } from "@atlas/database";
+import { COMPONENTS, INSTANCE_ID, activeTraceIds, atlasMetrics } from "@atlas/observability";
 import { ToolExecutor } from "@atlas/tools";
 import {
   WorkspaceError,
@@ -53,6 +53,8 @@ import { and, desc, eq, notInArray } from "drizzle-orm";
 import type { z } from "zod";
 
 import type { Logger } from "../agent-step.js";
+import { budgetExceededMessage, projectBudget, runAllowanceUsd } from "../budget.js";
+import { observeRun } from "../observe.js";
 import {
   pendingDocument,
   projectPlanContentSchema,
@@ -191,12 +193,10 @@ export class DeveloperExecutionService {
         `Only ready tasks can be executed (task is ${task.status})`,
       );
     }
-    const spent = await projectSpendUsd(db, task.projectId);
-    if (spent >= config.projectBudgetUsd) {
-      throw new DeveloperCommandError(
-        "budget_exceeded",
-        `Project model spend ($${spent.toFixed(2)}) has reached its budget ($${config.projectBudgetUsd.toFixed(2)})`,
-      );
+    const budget = await projectBudget(db, task.projectId, config.projectBudgetUsd);
+    if (budget.exhausted) {
+      atlasMetrics().budgetStop("project", COMPONENTS.developer);
+      throw new DeveloperCommandError("budget_exceeded", budgetExceededMessage(budget));
     }
 
     // A defect is fixed on its parent task's branch, where QA found it (ADR-010).
@@ -241,6 +241,8 @@ export class DeveloperExecutionService {
         promptVersion: definition.promptVersion,
         correlationId: ctx.correlationId,
         input,
+        traceId: activeTraceIds()?.traceId ?? null,
+        instanceId: INSTANCE_ID,
       });
     } catch (error) {
       if (getPgErrorDetails(error)?.code === PG_ERROR_CODES.uniqueViolation) {
@@ -273,7 +275,9 @@ export class DeveloperExecutionService {
 
     const controller = new AbortController();
     const entry: InFlight = { controller, reason: null, promise: Promise.resolve() };
-    entry.promise = this.execute(run, task, branch, ctx.correlationId, entry).finally(async () => {
+    entry.promise = observeRun(db, run, DEVELOPER_KEY, COMPONENTS.developer, () =>
+      this.execute(run, task, branch, ctx.correlationId, entry),
+    ).finally(async () => {
       this.inFlight.delete(run.id);
       const final = await getAgentRun(db, run.id).catch(() => null);
       for (const listener of this.listeners) {
@@ -526,7 +530,11 @@ export class DeveloperExecutionService {
       excerpts: await this.loadExcerpts(task),
       toolNames: tools.map((t) => t.name),
     });
-    const remainingBudget = config.projectBudgetUsd - (await projectSpendUsd(db, task.projectId));
+    // The run may spend what is left of the project budget, capped by the agent's own limit.
+    const allowance = runAllowanceUsd(
+      await projectBudget(db, task.projectId, config.projectBudgetUsd),
+      definition.limits.maxEstimatedCostUsd,
+    );
     return runtime.run({
       model: config.model,
       effort: config.effort,
@@ -535,7 +543,7 @@ export class DeveloperExecutionService {
       tools,
       outputSchema: DEVELOPER_OUTPUT_SCHEMA,
       maxTurns: definition.limits.maxIterations,
-      maxBudgetUsd: Math.max(0.01, remainingBudget),
+      maxBudgetUsd: Math.max(0.01, allowance),
       timeoutMs: Math.min(config.runTimeoutMs, definition.limits.timeoutSeconds * 1000),
       signal,
     });

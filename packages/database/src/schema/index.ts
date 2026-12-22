@@ -69,6 +69,8 @@ export const projects = pgTable(
     description: text("description"),
     status: text("status", { enum: PROJECT_STATUSES }).notNull().default("draft"),
     settings: jsonb("settings").$type<JsonObject>().notNull().default({}),
+    /** Model-spend budget for this project in USD; null uses the configured default (ADR-014). */
+    budgetUsd: numeric("budget_usd", { precision: 12, scale: 4, mode: "number" }),
     archivedAt: timestamptz("archived_at"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -76,6 +78,7 @@ export const projects = pgTable(
   (t) => [
     index("projects_created_at_idx").on(t.createdAt),
     check("projects_status_check", inList(t.status, PROJECT_STATUSES)),
+    check("projects_budget_check", sql`${t.budgetUsd} is null or ${t.budgetUsd} > 0`),
   ],
 );
 
@@ -171,6 +174,8 @@ export const workflowRuns = pgTable(
     pauseRequested: boolean("pause_requested").notNull().default(false),
     error: jsonb("error").$type<JsonObject>(),
     correlationId: text("correlation_id"),
+    /** W3C traceparent of the request that started the workflow; resumed work links to it. */
+    traceparent: text("traceparent"),
     startedAt: timestamptz("started_at").notNull().defaultNow(),
     endedAt: timestamptz("ended_at"),
     createdAt: createdAt(),
@@ -220,6 +225,12 @@ export const agentRuns = pgTable(
     workflowStep: text("workflow_step"),
     /** Attempt number for the step; a crash-interrupted step is retried as attempt + 1. */
     attempt: integer("attempt").notNull().default(1),
+    /** Trace of the work that ran this agent (ADR-014). */
+    traceId: text("trace_id"),
+    /** Process instance executing the run; a run whose instance stopped beating is orphaned. */
+    instanceId: text("instance_id"),
+    /** Last status change or tool call; long silence marks a run as stalled. */
+    lastActivityAt: timestamptz("last_activity_at"),
     startedAt: timestamptz("started_at"),
     endedAt: timestamptz("ended_at"),
     error: jsonb("error").$type<AgentRunErrorJson>(),
@@ -553,6 +564,8 @@ export const toolCalls = pgTable(
     error: jsonb("error").$type<{ code: string; message: string }>(),
     durationMs: integer("duration_ms").notNull().default(0),
     correlationId: text("correlation_id"),
+    traceId: text("trace_id"),
+    spanId: text("span_id"),
     startedAt: timestamptz("started_at").notNull(),
     sequence: integer("sequence").generatedAlwaysAsIdentity(),
   },
@@ -639,4 +652,114 @@ export const qaLoops = pgTable(
     check("qa_loops_status_check", inList(t.status, QA_LOOP_STATUSES)),
     check("qa_loops_limits_check", sql`${t.maxQaRuns} > 0 and ${t.maxFixAttempts} > 0`),
   ],
+);
+
+// ---------------------------------------------------------------- observability (ADR-014)
+
+export const SPAN_KINDS = ["internal", "server", "client", "producer", "consumer"] as const;
+export const SPAN_STATUSES = ["unset", "ok", "error"] as const;
+
+/**
+ * Finished OpenTelemetry spans kept locally so a task can be traced without a tracing backend.
+ * Atlas ids are copied out of the attributes into indexed columns; they are not foreign keys,
+ * because spans describe work, not ownership. Pruned after a retention period.
+ */
+export const traceSpans = pgTable(
+  "trace_spans",
+  {
+    traceId: text("trace_id").notNull(),
+    spanId: text("span_id").notNull(),
+    parentSpanId: text("parent_span_id"),
+    name: text("name").notNull(),
+    kind: text("kind", { enum: SPAN_KINDS }).notNull(),
+    status: text("status", { enum: SPAN_STATUSES }).notNull(),
+    statusMessage: text("status_message"),
+    service: text("service").notNull(),
+    startedAt: timestamptz("started_at").notNull(),
+    durationMs: numeric("duration_ms", { precision: 14, scale: 3, mode: "number" }).notNull(),
+    projectId: uuid("project_id"),
+    taskId: uuid("task_id"),
+    agentRunId: uuid("agent_run_id"),
+    workflowRunId: uuid("workflow_run_id"),
+    attributes: jsonb("attributes").$type<Record<string, string | number | boolean>>().notNull(),
+    events: jsonb("events").$type<JsonObject[]>().notNull().default([]),
+  },
+  (t) => [
+    primaryKey({ columns: [t.traceId, t.spanId] }),
+    index("trace_spans_started_idx").on(t.startedAt),
+    index("trace_spans_task_idx").on(t.taskId),
+    index("trace_spans_agent_run_idx").on(t.agentRunId),
+    index("trace_spans_project_started_idx").on(t.projectId, t.startedAt),
+    check("trace_spans_kind_check", inList(t.kind, SPAN_KINDS)),
+    check("trace_spans_status_check", inList(t.status, SPAN_STATUSES)),
+  ],
+);
+
+export const COMPONENT_STATUSES = ["ok", "degraded", "failed", "stopped"] as const;
+
+/** Latest heartbeat per component and process instance. */
+export const componentHeartbeats = pgTable(
+  "component_heartbeats",
+  {
+    component: text("component").notNull(),
+    instanceId: text("instance_id").notNull(),
+    host: text("host").notNull(),
+    pid: integer("pid").notNull(),
+    status: text("status", { enum: COMPONENT_STATUSES }).notNull(),
+    details: jsonb("details").$type<JsonObject>().notNull().default({}),
+    startedAt: timestamptz("started_at").notNull(),
+    beatAt: timestamptz("beat_at").notNull(),
+    intervalMs: integer("interval_ms").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.component, t.instanceId] }),
+    index("component_heartbeats_beat_idx").on(t.beatAt),
+    check("component_heartbeats_status_check", inList(t.status, COMPONENT_STATUSES)),
+  ],
+);
+
+export const EVALUATION_MODES = ["replay", "live"] as const;
+
+/** One execution of an agent evaluation suite (AGENTS.md §10). */
+export const evaluationRuns = pgTable(
+  "evaluation_runs",
+  {
+    id: id(),
+    suite: text("suite").notNull(),
+    datasetVersion: text("dataset_version").notNull(),
+    agentKey: text("agent_key").notNull(),
+    agentVersion: text("agent_version").notNull(),
+    promptVersion: text("prompt_version").notNull(),
+    provider: text("provider").notNull(),
+    model: text("model").notNull(),
+    mode: text("mode", { enum: EVALUATION_MODES }).notNull(),
+    caseCount: integer("case_count").notNull(),
+    passedCount: integer("passed_count").notNull(),
+    /** Hash of every case's verdicts and output hashes: equal fingerprints mean equal results. */
+    fingerprint: text("fingerprint").notNull(),
+    startedAt: timestamptz("started_at").notNull(),
+    endedAt: timestamptz("ended_at").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("evaluation_runs_suite_created_idx").on(t.suite, t.createdAt),
+    check("evaluation_runs_mode_check", inList(t.mode, EVALUATION_MODES)),
+    check("evaluation_runs_counts_check", sql`${t.passedCount} between 0 and ${t.caseCount}`),
+  ],
+);
+
+export const evaluationResults = pgTable(
+  "evaluation_results",
+  {
+    id: id(),
+    evaluationRunId: uuid("evaluation_run_id")
+      .notNull()
+      .references(() => evaluationRuns.id, { onDelete: "cascade" }),
+    caseId: text("case_id").notNull(),
+    passed: boolean("passed").notNull(),
+    checks: jsonb("checks").$type<JsonObject[]>().notNull(),
+    outputHash: text("output_hash"),
+    durationMs: integer("duration_ms").notNull(),
+  },
+  (t) => [unique("evaluation_results_run_case_unique").on(t.evaluationRunId, t.caseId)],
 );

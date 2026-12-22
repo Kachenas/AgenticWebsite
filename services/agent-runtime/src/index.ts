@@ -33,3 +33,4 @@ export {
   toMcpToolName,
   type ClaudeAgentSdkModule,
 } from "./claude-agent-sdk.js";
+export { tracedCodingRuntime, tracedProvider } from "./traced.js";

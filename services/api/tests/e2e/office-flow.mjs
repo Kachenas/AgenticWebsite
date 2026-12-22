@@ -251,7 +251,23 @@ try {
   await brokenContext.close();
   step("3D asset failure falls back to the floor plan");
 
-  // 12. Signing out ends the session.
+  // 12. Monitoring (Phase 9): heartbeats, spend against budgets, and a trace of a real request.
+  await page.getByRole("link", { name: "Monitoring" }).click();
+  await page.locator('[data-testid="components"] [data-component="api"]').waitFor();
+  await page.getByTestId("spend").getByText("Boutique hotel").waitFor();
+  const traceLink = page.getByTestId("recent-traces").locator("a").first();
+  await traceLink.waitFor({ timeout: 15_000 });
+  await traceLink.click();
+  await page.locator(".waterfall .span-row").first().waitFor();
+  await page.screenshot({ path: `${OUT}/monitoring-trace.png`, fullPage: true });
+  await page.goto(`${BASE}/monitoring`);
+  await page.getByTestId("agent-stats").getByText("project-manager").first().waitFor();
+  await page.screenshot({ path: `${OUT}/monitoring.png`, fullPage: true });
+  await page.goto(`${BASE}/projects/${projectId}`);
+  await page.getByTestId("budget-panel").getByTestId("budget-state").waitFor();
+  step("monitoring: components, budgets, and a request trace");
+
+  // 13. Signing out ends the session.
   await page.getByRole("button", { name: "Sign out" }).click();
   await page.waitForURL(/\/login/);
   step("signed out");

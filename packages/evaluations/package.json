@@ -1,0 +1,37 @@
+{
+  "name": "@atlas/evaluations",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Agent evaluation datasets, deterministic graders, and a repeatable runner (AGENTS.md §10).",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "eval": "node --env-file-if-exists=../../.env dist/cli.js",
+    "clean": "rm -rf dist coverage .turbo"
+  },
+  "devDependencies": {
+    "@atlas/config": "workspace:*",
+    "@types/node": "^26.6.12",
+    "eslint": "^10.17.0",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@atlas/agent-runtime": "workspace:*",
+    "@atlas/agents": "workspace:*",
+    "@atlas/contracts": "workspace:*",
+    "@atlas/database": "workspace:*"
+  }
+}

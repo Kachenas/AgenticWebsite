@@ -21,6 +21,10 @@ export interface CreateAgentRunInput {
   workflowRunId?: string | null;
   workflowStep?: string | null;
   attempt?: number;
+  /** Trace of the work that starts the run (ADR-014). */
+  traceId?: string | null;
+  /** Process instance that will execute the run (for orphan detection). */
+  instanceId?: string | null;
 }
 
 const selectWithKey = {
@@ -46,6 +50,26 @@ async function recordStatusEvent(
   });
 }
 
+/** Record a non-status event about a run (e.g. `agent.stalled`, ADR-014). */
+export async function recordAgentRunEvent(
+  executor: DbExecutor,
+  run: Pick<AgentRunRow, "id" | "projectId" | "agentId" | "correlationId">,
+  eventType: string,
+  payload: Record<string, unknown>,
+): Promise<void> {
+  await executor.insert(agentEvents).values({
+    id: randomUUID(),
+    projectId: run.projectId,
+    agentRunId: run.id,
+    agentId: run.agentId,
+    eventType,
+    schemaVersion: 1,
+    correlationId: run.correlationId ?? run.id,
+    payload: { runId: run.id, ...payload },
+    occurredAt: new Date(),
+  });
+}
+
 /**
  * Create a queued run and its first status event. Fails with a unique violation on
  * `agent_runs_one_active_per_agent_idx` if this agent already has an active run for the project.
@@ -56,7 +80,7 @@ export async function createAgentRun(
 ): Promise<AgentRunRow> {
   const [run] = await executor
     .insert(agentRuns)
-    .values({ ...input, status: "queued" })
+    .values({ ...input, status: "queued", lastActivityAt: new Date() })
     .returning();
   if (!run) throw new Error("agent run insert returned no row");
   await recordStatusEvent(executor, run, null);
@@ -92,7 +116,7 @@ export async function transitionAgentRun(
 
   const [run] = await executor
     .update(agentRuns)
-    .set({ status: to, ...patch })
+    .set({ status: to, lastActivityAt: new Date(), ...patch })
     .where(eq(agentRuns.id, runId))
     .returning();
   if (!run) return null;
@@ -148,14 +172,19 @@ export async function latestAgentRun(
  * runs cannot survive a restart (ADR-006), so they must not appear to be running forever.
  * Only safe while a single API process executes runs.
  */
-export async function failInterruptedRuns(executor: DbExecutor): Promise<string[]> {
+export async function failInterruptedRuns(
+  executor: DbExecutor,
+  /** Instances still beating (ADR-014): their runs are alive and left alone. */
+  liveInstances: ReadonlySet<string> = new Set(),
+): Promise<string[]> {
   const active = await executor
-    .select({ id: agentRuns.id, status: agentRuns.status })
+    .select({ id: agentRuns.id, status: agentRuns.status, instanceId: agentRuns.instanceId })
     .from(agentRuns)
     .where(notInArray(agentRuns.status, [...TERMINAL_AGENT_STATUSES]));
 
   const failed: string[] = [];
-  for (const { id, status } of active) {
+  for (const { id, status, instanceId } of active) {
+    if (instanceId !== null && liveInstances.has(instanceId)) continue;
     const run = await transitionAgentRun(executor, id, [status], "failed", {
       endedAt: new Date(),
       error: {

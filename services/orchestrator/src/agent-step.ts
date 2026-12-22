@@ -19,13 +19,23 @@ import {
   listDocumentsForRuns,
   listStepAttempts,
   lockProject,
-  projectSpendUsd,
   recordModelUsage,
   transitionAgentRun,
   type AgentRunRow,
   type AtlasDatabase,
 } from "@atlas/database";
+import {
+  ATTR,
+  COMPONENTS,
+  INSTANCE_ID,
+  SpanStatusCode,
+  activeTraceIds,
+  atlasMetrics,
+  trace,
+  withSpan,
+} from "@atlas/observability";
 
+import { budgetExceededMessage, projectBudget } from "./budget.js";
 import {
   briefContentSchema,
   clarificationRequestContentSchema,
@@ -110,7 +120,42 @@ const AGENT_ACTOR = { type: "agent", id: PROJECT_MANAGER_DEFINITION.key } as con
  *
  * Throws `ExecutionAbortedError` on cancel/shutdown so the graph does not checkpoint the step.
  */
-export async function executeProjectManagerStep(
+export function executeProjectManagerStep(
+  deps: AgentStepDeps,
+  step: AgentStepInput,
+): Promise<AgentStepResult> {
+  const started = performance.now();
+  return withSpan(
+    "agent.run project-manager",
+    {
+      attributes: {
+        [ATTR.agentKey]: PROJECT_MANAGER_DEFINITION.key,
+        [ATTR.projectId]: step.projectId,
+        [ATTR.workflowRunId]: step.workflowRunId,
+        [ATTR.correlationId]: step.correlationId,
+        "atlas.workflow_step": step.stepKey,
+      },
+      isExpected: (error) => error instanceof ExecutionAbortedError,
+    },
+    async (span) => {
+      const result = await runProjectManagerStep(deps, step);
+      span.setAttribute(ATTR.outcome, result.kind);
+      if (result.kind === "failed") {
+        span.setStatus({ code: SpanStatusCode.ERROR, message: result.error.message });
+        span.setAttribute("atlas.failure_class", result.error.failureClass);
+      }
+      if (result.agentRunId !== null)
+        atlasMetrics().agentRun(
+          PROJECT_MANAGER_DEFINITION.key,
+          result.kind === "failed" ? "failed" : "completed",
+          Math.round(performance.now() - started),
+        );
+      return result;
+    },
+  );
+}
+
+async function runProjectManagerStep(
   deps: AgentStepDeps,
   step: AgentStepInput,
 ): Promise<AgentStepResult> {
@@ -138,15 +183,16 @@ export async function executeProjectManagerStep(
     }
   }
 
-  const spent = await projectSpendUsd(db, step.projectId);
-  if (spent >= deps.config.projectBudgetUsd) {
+  const budget = await projectBudget(db, step.projectId, deps.config.projectBudgetUsd);
+  if (budget.exhausted) {
+    atlasMetrics().budgetStop("project", COMPONENTS.workflowEngine);
     return {
       kind: "failed",
       agentRunId: null,
       error: {
         failureClass: "budget_exceeded",
         code: "budget_exceeded",
-        message: `Project model spend ($${spent.toFixed(2)}) has reached its budget ($${deps.config.projectBudgetUsd.toFixed(2)})`,
+        message: budgetExceededMessage(budget),
         retryable: true,
       },
     };
@@ -163,7 +209,10 @@ export async function executeProjectManagerStep(
     workflowRunId: step.workflowRunId,
     workflowStep: step.stepKey,
     attempt,
+    traceId: activeTraceIds()?.traceId ?? null,
+    instanceId: INSTANCE_ID,
   });
+  trace.getActiveSpan()?.setAttribute(ATTR.agentRunId, run.id);
   logger.info(
     { runId: run.id, workflowRunId: step.workflowRunId, step: step.stepKey, attempt },
     "agent step started",

@@ -26,6 +26,7 @@
     "@atlas/agents": "workspace:*",
     "@atlas/contracts": "workspace:*",
     "@atlas/database": "workspace:*",
+    "@atlas/observability": "workspace:*",
     "@atlas/storage": "workspace:*",
     "@atlas/tools": "workspace:*",
     "@atlas/workspace": "workspace:*",

@@ -104,7 +104,7 @@ project-atlas/
 
 Keep package names and workspace boundaries consistent. Avoid creating empty abstractions without a current consumer.
 
-**Current state (Phase 7).** Implemented: `apps/office`, `services/api`, `services/orchestrator`, `services/agent-runtime`, and `packages/{config, contracts, database, agents, storage, tools, workspace}`. Not yet created (no consumer): `services/worker`, `packages/{workflows, events, knowledge, observability}`, `templates/`, `infrastructure/`, and the top-level `tests/` folders (tests live next to each package; the browser e2e test is in `services/api/tests`). Event schemas live in `packages/contracts`, the workspace provider and command policy in `packages/workspace` (ADR-009), and validated tools with authorization in `packages/tools`.
+**Current state (Phase 9).** Implemented: `apps/office`, `services/api`, `services/orchestrator`, `services/agent-runtime`, and `packages/{config, contracts, database, agents, storage, tools, workspace, observability, evaluations}` (`packages/evaluations` holds the agent evaluation datasets planned under `tests/agent-evaluations`; ADR-014). Not yet created (no consumer): `services/worker`, `packages/{workflows, events, knowledge}`, `templates/`, `infrastructure/`, and the top-level `tests/` folders (tests live next to each package; the browser e2e test is in `services/api/tests`). Event schemas live in `packages/contracts`, the workspace provider and command policy in `packages/workspace` (ADR-009), and validated tools with authorization in `packages/tools`.
 
 ## 4. Runtime responsibilities
 
@@ -348,7 +348,7 @@ Use PostgreSQL and Drizzle. UUID primary keys are recommended. Use UTC timestamp
 | `model_usage` | id, agent_run_id, provider, model, input_tokens, output_tokens, cached_tokens, estimated_cost, pricing_version |
 | `audit_logs` | id, project_id, actor_type, actor_id, action, target_type, target_id, metadata, created_at |
 
-Implemented so far (migrations `0000`–`0006`): all tables above except `users` and `project_members` (single local owner, ADR-011). Additional tables: `workflow_events` and `task_events` (timelines, with a `sequence` per stream), `defects` and `qa_loops` (ADR-010). `tasks` has `kind` (`work` | `defect`); `tool_calls` records every tool call, allowed or denied (ADR-009). Actors are recorded as `(type, id)` pairs.
+Implemented so far (migrations `0000`–`0007`): all tables above except `users` and `project_members` (single local owner, ADR-011). Additional tables: `workflow_events` and `task_events` (timelines, with a `sequence` per stream), `defects` and `qa_loops` (ADR-010), and `trace_spans`, `component_heartbeats`, `evaluation_runs`, and `evaluation_results` (ADR-014, proposed). `projects.budget_usd` holds a per-project budget; `agent_runs` and `tool_calls` record their `trace_id`, and runs their owning `instance_id` and `last_activity_at`. `tasks` has `kind` (`work` | `defect`); `tool_calls` records every tool call, allowed or denied (ADR-009). Actors are recorded as `(type, id)` pairs.
 
 ### 8.2 Constraints and indexes
 
@@ -607,6 +607,8 @@ Track:
 
 Never log API keys, access tokens, passwords, or full sensitive environment variables.
 
+Implemented (ADR-014, proposed): `packages/observability` provides Pino options (secret redaction; `trace_id`/`span_id` on every line), OpenTelemetry tracing and metrics, and component heartbeats. One trace runs from the API request (W3C `traceparent` honoured, `x-trace-id` returned) through workflow segments and graph steps, agent runs, model calls and coding runs, to every tool call; runs and tool calls store their trace id, and workflows link resumed work to the trace that started them. Spans are stored in `trace_spans` for the office's trace view (routine successful GET reads skipped; pruned after `SPAN_RETENTION_DAYS`) and exported over OTLP only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. Prompts, outputs, file contents, and command output are never span attributes. LangSmith is opt-in (`LANGSMITH_TRACING=true` with a key) and otherwise forced off. Each in-process component (API, workflow engine, realtime publisher, developer and QA executors, run monitor) writes a heartbeat per process instance; a heartbeat is stale after three missed intervals. The run monitor fails orphaned runs (their instance stopped beating) as retryable and reports stalled runs once (`agent.stalled`). Queue metrics are runs and workflows in progress, since the orchestrator still runs in the API process. The office's Monitoring page reads all of this from PostgreSQL, so it needs no collector.
+
 ## 14. Initial local topology
 
 Suggested local development ports:
@@ -655,7 +657,7 @@ Each ADR should include:
 - Consequences.
 - Date/status.
 
-Recorded so far (see `docs/adr/README.md`): ADR-001 baseline stack; ADR-002 monorepo conventions; ADR-003 PostgreSQL host port; ADR-004 persistence conventions; ADR-005 storage adapter; ADR-006 agent execution and provider adapter; ADR-007 LangGraph planning workflow; ADR-008 tasks, delegation, and agent registry; ADR-009 workspace broker, Docker isolation, and coding runtime (Claude Agent SDK); ADR-010 QA browser, defects, and feedback loop; ADR-011 local owner authentication; ADR-012 realtime event delivery and the office; ADR-013 3D office and asset pipeline.
+Recorded so far (see `docs/adr/README.md`): ADR-001 baseline stack; ADR-002 monorepo conventions; ADR-003 PostgreSQL host port; ADR-004 persistence conventions; ADR-005 storage adapter; ADR-006 agent execution and provider adapter; ADR-007 LangGraph planning workflow; ADR-008 tasks, delegation, and agent registry; ADR-009 workspace broker, Docker isolation, and coding runtime (Claude Agent SDK); ADR-010 QA browser, defects, and feedback loop; ADR-011 local owner authentication; ADR-012 realtime event delivery and the office; ADR-013 3D office and asset pipeline; ADR-014 observability, budgets, and agent evaluations (proposed).
 
 Record decisions such as:
 - Selecting LangGraph.js.

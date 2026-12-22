@@ -486,7 +486,7 @@ Update this table as work is completed.
 | 6. QA feedback loop | Complete (ADR-010 accepted) — live QA planner run deferred until all phases are done | Isolated Playwright runs against workspace previews; defects with evidence; bounded loop with escalation; `pnpm test:integration` passes |
 | 7. Office dashboard | Complete (ADR-011, ADR-012 accepted) | Vue office; token sessions; realtime via event-table outbox; browser e2e (`pnpm test:e2e`) covers the first project flow, live updates, and reconnect resync |
 | 8. 3D office | Complete (ADR-013 accepted) | Lazy Three.js office with role-placed, state-driven avatars from persisted runs; floor-plan fallback; measured at 60 fps on the target MacBook (M4); browser e2e covers placement, selection, state changes, and asset failure |
-| 9. Observability/evaluations | Not started | Traces, costs, evaluation results |
+| 9. Observability/evaluations | Implemented — pending review (ADR-014 proposed) | Traces from API request to tool call stored locally (OTLP export optional); heartbeats and stuck-run detection; per-project budgets with predictable refusal; stored, repeatable agent evaluations (`pnpm eval`); monitoring view |
 | 10. Website factory | Not started | Repeatable website delivery |
 | 11. Hardening | Not started | Security and recovery test evidence |
 | 12. AWS readiness | Not started | Remote worker proof of concept |
@@ -507,4 +507,4 @@ Start with **Phase 0 — Repository and decisions**.
 
 Do not build agents, the 3D office, or cloud infrastructure in the first coding task. Establish a clean monorepo, tooling, documentation, environment conventions, and local infrastructure entry point first.
 
-**Current position (2026-12-22):** Phases 0–8 are complete, and the first vertical slice (§3) and its acceptance test are met through the office dashboard; the 3D office visualizes real agent state (ADR-013). Next: **Phase 9 — Observability, budgets, and evaluations**. Deferred until all phases are done: live model runs (the Project Manager smoke test, Claude Agent SDK developer run, and QA planner run); all automated tests use offline providers.
+**Current position (2026-12-22):** Phases 0–8 are complete, and the first vertical slice (§3) and its acceptance test are met through the office dashboard; the 3D office visualizes real agent state (ADR-013). **Phase 9 — Observability, budgets, and evaluations** is implemented and awaiting review of ADR-014. Next: **Phase 10 — Website factory and templates**. Deferred until all phases are done: live model runs (the Project Manager smoke test, Claude Agent SDK developer run, and QA planner run); all automated tests use offline providers.

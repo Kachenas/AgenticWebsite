@@ -2,7 +2,7 @@ import { LIVE_WORKSPACE_STATUSES, type WorkspaceStatus } from "@atlas/contracts"
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 
 import type { DbExecutor } from "../client.js";
-import { toolCalls, workspaces } from "../schema/index.js";
+import { agentRuns, toolCalls, workspaces } from "../schema/index.js";
 
 export type WorkspaceRow = typeof workspaces.$inferSelect;
 export type WorkspaceInsert = typeof workspaces.$inferInsert;
@@ -103,6 +103,11 @@ export async function recordToolCall(
 ): Promise<ToolCallRow> {
   const [created] = await executor.insert(toolCalls).values(row).returning();
   if (!created) throw new Error("tool call insert returned no row");
+  // A tool call is activity: it keeps the run from being reported as stalled (ADR-014).
+  await executor
+    .update(agentRuns)
+    .set({ lastActivityAt: new Date() })
+    .where(eq(agentRuns.id, row.agentRunId));
   return created;
 }
 

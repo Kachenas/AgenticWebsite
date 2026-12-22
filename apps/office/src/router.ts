@@ -4,8 +4,10 @@ import { session, loadSession } from "./state/session.js";
 import AgentsView from "./views/AgentsView.vue";
 import ApprovalsView from "./views/ApprovalsView.vue";
 import LoginView from "./views/LoginView.vue";
+import MonitoringView from "./views/MonitoringView.vue";
 import ProjectView from "./views/ProjectView.vue";
 import ProjectsView from "./views/ProjectsView.vue";
+import TraceView from "./views/TraceView.vue";
 
 export const router = createRouter({
   history: createWebHistory(),
@@ -17,6 +19,9 @@ export const router = createRouter({
     { path: "/agents", name: "agents", component: AgentsView },
     // Lazy: the office (and three.js inside it) never delays the rest of the dashboard.
     { path: "/office", name: "office", component: () => import("./views/OfficeView.vue") },
+    { path: "/monitoring", name: "monitoring", component: MonitoringView },
+    { path: "/traces/:traceId", name: "trace", component: TraceView, props: true },
+    { path: "/tasks/:taskId/trace", name: "task-trace", component: TraceView, props: true },
   ],
 });
 

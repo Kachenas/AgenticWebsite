@@ -20,6 +20,7 @@
     "@atlas/agents": "workspace:*",
     "@atlas/contracts": "workspace:*",
     "@atlas/database": "workspace:*",
+    "@atlas/observability": "workspace:*",
     "@atlas/orchestrator": "workspace:*",
     "@atlas/storage": "workspace:*",
     "@atlas/workspace": "workspace:*",
@@ -31,6 +32,7 @@
   },
   "devDependencies": {
     "@atlas/config": "workspace:*",
+    "@atlas/evaluations": "workspace:*",
     "@types/node": "^26.6.12",
     "drizzle-orm": "^0.45.4",
     "eslint": "^10.17.0",
