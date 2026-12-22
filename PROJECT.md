@@ -206,3 +206,4 @@ When working in this repository:
 The first milestone is successful when a user can submit a website brief, receive a structured project plan from the Project Manager agent, approve or request changes, and see the resulting project, tasks, workflow state, and event history persisted in PostgreSQL and displayed in the web dashboard.
 
 The 3D office is not required for this first milestone.
+    

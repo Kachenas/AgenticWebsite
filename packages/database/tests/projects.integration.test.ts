@@ -60,13 +60,54 @@ describe("migrations", () => {
       "task_dependencies",
       "task_events",
       "tasks",
+      "tool_calls",
       "workflow_events",
       "workflow_runs",
+      "workspaces",
     ]);
   });
 
   it("are idempotent when re-applied", async () => {
     await expect(runMigrations(testDb.db)).resolves.toBeUndefined();
+  });
+});
+
+describe("workspace constraints (ADR-009)", () => {
+  const limits = {
+    cpus: 1,
+    memoryMb: 512,
+    pidsLimit: 64,
+    tmpfsMb: 64,
+    diskLimitMb: 256,
+    maxCommandSeconds: 30,
+    maxOutputBytes: 4_096,
+  };
+  const row = (projectId: string, status: "ready" | "destroyed" = "ready") => ({
+    projectId,
+    provider: "local-docker",
+    rootPath: randomUUID(),
+    status,
+    image: "atlas-workspace:test",
+    resourceLimits: limits,
+  });
+
+  it("allows one live workspace per project but any number of destroyed ones", async () => {
+    const project = await projects.create({ name: "Workspaces" }, { actor, correlationId: "c" });
+    await testDb.db.insert(schema.workspaces).values(row(project.id));
+    await expectConstraintViolation(testDb.db.insert(schema.workspaces).values(row(project.id)), {
+      code: PG_ERROR_CODES.uniqueViolation,
+      constraint: "workspaces_one_live_per_project_idx",
+    });
+    await testDb.db.insert(schema.workspaces).values(row(project.id, "destroyed"));
+    await testDb.db.insert(schema.workspaces).values(row(project.id, "destroyed"));
+  });
+
+  it("only accepts the no-network policy", async () => {
+    const project = await projects.create({ name: "Network" }, { actor, correlationId: "c" });
+    await expectConstraintViolation(
+      testDb.db.insert(schema.workspaces).values({ ...row(project.id), networkPolicy: "open" }),
+      { code: PG_ERROR_CODES.checkViolation, constraint: "workspaces_network_policy_check" },
+    );
   });
 });
 

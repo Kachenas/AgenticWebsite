@@ -17,6 +17,25 @@ describe("loadEnv", () => {
     });
   });
 
+  it("defaults the coding runtime to the offline fake and validates workspace limits", () => {
+    expect(loadEnv(valid)).toMatchObject({
+      CODING_RUNTIME: "fake",
+      WORKSPACE_ROOT: "./storage/workspaces",
+      WORKSPACE_CPUS: 2,
+      WORKSPACE_MEMORY_MB: 2_048,
+      WORKSPACE_COMMAND_TIMEOUT_SECONDS: 300,
+    });
+    expect(() => loadEnv({ ...valid, CODING_RUNTIME: "shell" })).toThrow(
+      /CODING_RUNTIME is invalid/,
+    );
+    expect(() => loadEnv({ ...valid, WORKSPACE_MEMORY_MB: "64" })).toThrow(
+      /WORKSPACE_MEMORY_MB is invalid/,
+    );
+    expect(() => loadEnv({ ...valid, WORKSPACE_IMAGE: "bad image" })).toThrow(
+      /WORKSPACE_IMAGE is invalid/,
+    );
+  });
+
   it("coerces APP_PORT from a string", () => {
     expect(loadEnv({ ...valid, APP_PORT: "4000" }).APP_PORT).toBe(4000);
   });

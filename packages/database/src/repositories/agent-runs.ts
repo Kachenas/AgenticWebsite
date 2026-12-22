@@ -1,10 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import {
-  TERMINAL_AGENT_STATUSES,
-  type AgentStatus,
-  type ProjectManagerOutcome,
-} from "@atlas/contracts";
+import { TERMINAL_AGENT_STATUSES, type AgentStatus, type AgentRunOutcome } from "@atlas/contracts";
 import { and, desc, eq, inArray, notInArray } from "drizzle-orm";
 
 import type { DbExecutor } from "../client.js";
@@ -16,6 +12,7 @@ export type AgentRunRecord = AgentRunRow & { agentKey: string };
 export interface CreateAgentRunInput {
   agentId: string;
   projectId: string;
+  taskId?: string | null;
   provider: string;
   model: string;
   promptVersion: string;
@@ -67,7 +64,7 @@ export async function createAgentRun(
 }
 
 export interface TransitionPatch {
-  outcome?: ProjectManagerOutcome | null;
+  outcome?: AgentRunOutcome | null;
   error?: AgentRunErrorJson | null;
   startedAt?: Date;
   endedAt?: Date;

@@ -26,7 +26,7 @@ Read these before making structural changes:
 
 - **Node.js ≥ 22.12** (Node 24 recommended; see `.nvmrc`)
 - **pnpm 11** via Corepack (version pinned in `package.json` → `packageManager`)
-- **Docker Desktop** with Compose v2 (PostgreSQL and Redis)
+- **Docker Desktop** with Compose v2 (PostgreSQL and Redis, and isolated agent workspaces)
 
 ## Setup
 
@@ -50,6 +50,19 @@ return clearly labelled `[sample]` outputs.
 
 Each project has a model-spend budget (`DEFAULT_PROJECT_BUDGET_USD`, default $20); a typical plan
 costs roughly $0.15–0.40 on Opus 5.5.
+
+### Developer agent and workspaces (Phase 5)
+
+The Full-stack Developer implements a `ready` task in an isolated Docker workspace: no network,
+non-root, read-only root filesystem, resource limits, and only the workspace directory mounted
+(ADR-009). The workspace image is built automatically from `packages/workspace/docker/` on first
+use. Each task gets its own branch (`atlas/task-<key>`); Atlas commits it when the run ends and
+moves the task to `in_review`.
+
+`CODING_RUNTIME=fake` (the default) drives the real workspace tools from a scripted sample and
+calls no model. Set `CODING_RUNTIME=claude-agent-sdk` to run the Claude Agent SDK (paid,
+autonomous; credentials from `ANTHROPIC_API_KEY` or a Claude login stay on the host). Workspace
+limits are configured with the `WORKSPACE_*` variables in `.env.example`.
 
 Try it:
 
@@ -86,14 +99,16 @@ Run a command in one workspace: `pnpm --filter @atlas/contracts test`.
 apps/          # Vue 3 office app (Phase 7)
 services/
   api/           # @atlas/api — Fastify HTTP API and in-process planning runs
-  agent-runtime/ # @atlas/agent-runtime — provider-neutral model adapters (Anthropic, fake)
-  orchestrator/  # @atlas/orchestrator — LangGraph planning workflow and engine (ADR-007)
+  agent-runtime/ # @atlas/agent-runtime — model and coding-runtime adapters (Anthropic, Agent SDK, fake)
+  orchestrator/  # @atlas/orchestrator — LangGraph planning, tasks, workspaces, developer runs
 packages/
   agents/      # @atlas/agents — agent definitions, versioned prompts, output validation
   config/      # @atlas/config — shared tsconfig + ESLint flat config
   contracts/   # @atlas/contracts — shared Zod schemas and types
   database/    # @atlas/database — Drizzle schema, migrations (drizzle/), repositories
   storage/     # @atlas/storage — document storage adapter (local filesystem)
+  tools/       # @atlas/tools — validated agent tools, server-side authorization, audit
+  workspace/   # @atlas/workspace — workspace provider, Docker broker, command policy (ADR-009)
 docs/
   adr/         # Architecture Decision Records
   security/    # Security notes
@@ -137,6 +152,13 @@ New packages are added only when they have a real consumer (ARCHITECTURE.md §3)
 | GET    | `/agent-runs/:runId`                           | One agent run                                                                 |
 | GET    | `/projects/:projectId/documents?type=`         | Document metadata (brief, questions, answers, requirements, plan)             |
 | GET    | `/documents/:documentId`                       | Document metadata and JSON content                                            |
+| POST   | `/projects/:projectId/workspaces`              | Create (or return) the project workspace and start its container → 201        |
+| GET    | `/projects/:projectId/workspaces`              | Workspace history                                                             |
+| GET    | `/workspaces/:workspaceId`                     | Workspace with live container state and disk usage                            |
+| POST   | `/workspaces/:workspaceId/destroy`             | Remove the container (files are kept); 409 while a run uses it                |
+| POST   | `/tasks/:taskId/execute`                       | Run the Full-stack Developer on a `ready` task → 202 `{ agentRunId }`         |
+| POST   | `/agent-runs/:runId/cancel`                    | Cancel a developer run; uncommitted work stays on the task branch             |
+| GET    | `/agent-runs/:runId/tool-calls`                | Every tool call of a run (allowed or denied), with redacted summaries         |
 
 **Flow:** a workflow is `running` while an agent works and `waiting` when it needs you;
 `pendingAction.type` says what for: `clarification` (answer the questions document), `approval`

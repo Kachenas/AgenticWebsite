@@ -4,15 +4,20 @@ import type { ApiError } from "@atlas/contracts";
 import type { Actor, ProjectRepository } from "@atlas/database";
 import type { AgentRegistry } from "@atlas/agents";
 import {
+  DeveloperCommandError,
   TaskCommandError,
   WorkflowCommandError,
+  WorkspaceCommandError,
+  type DeveloperExecutionService,
   type TaskService,
   type WorkflowEngine,
+  type WorkspaceService,
 } from "@atlas/orchestrator";
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from "fastify";
 
 import { HttpError } from "./errors.js";
 import type { ReadinessCheck } from "./readiness.js";
+import { registerExecutionRoutes } from "./routes/execution.js";
 import { registerHealthRoutes } from "./routes/health.js";
 import { registerProjectRoutes } from "./routes/projects.js";
 import { registerTaskRoutes } from "./routes/tasks.js";
@@ -40,6 +45,8 @@ export interface AppDependencies {
   workflows?: { engine: WorkflowEngine; queries: WorkflowQueries };
   /** Tasks and the agent registry (Phase 4); routes are registered only when provided. */
   tasks?: { service: TaskService; registry: AgentRegistry; agentIds: ReadonlyMap<string, string> };
+  /** Workspaces and developer execution (Phase 5); routes are registered only when provided. */
+  execution?: { workspaces: WorkspaceService; developer: DeveloperExecutionService };
 }
 
 export interface AppOptions {
@@ -128,6 +135,22 @@ export async function buildApp(
         .send(errorBody(request.id, error.code, error.message, error.issues));
     }
 
+    if (error instanceof WorkspaceCommandError) {
+      const [status, code] = (
+        {
+          not_found: [404, "not_found"],
+          conflict: [409, "conflict"],
+          workspace_unavailable: [503, "service_unavailable"],
+        } as const
+      )[error.code];
+      return reply.code(status).send(errorBody(request.id, code, error.message));
+    }
+
+    if (error instanceof DeveloperCommandError) {
+      const status = { not_found: 404, conflict: 409, budget_exceeded: 409 }[error.code];
+      return reply.code(status).send(errorBody(request.id, error.code, error.message));
+    }
+
     if (error instanceof HttpError) {
       return reply
         .code(error.statusCode)
@@ -168,6 +191,9 @@ export async function buildApp(
   }
   if (deps.workflows) {
     registerWorkflowRoutes(app, { ...deps.workflows, projects: deps.projects, resolveActor });
+  }
+  if (deps.execution) {
+    registerExecutionRoutes(app, { ...deps.execution, projects: deps.projects, resolveActor });
   }
 
   await app.ready();

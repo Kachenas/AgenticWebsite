@@ -32,3 +32,10 @@ export {
   reviewDeliverableSchema,
   type SpecialistOutputSchemaId,
 } from "./specialists/deliverables.js";
+export {
+  DEVELOPER_OUTPUT_SCHEMA,
+  buildDeveloperPrompt,
+  type ContextExcerpt,
+  type DeveloperPromptInput,
+} from "./developer/prompt.js";
+export { sampleDeveloperScript } from "./developer/fixtures.js";

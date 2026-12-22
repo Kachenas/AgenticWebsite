@@ -21,6 +21,7 @@
     "@atlas/database": "workspace:*",
     "@atlas/orchestrator": "workspace:*",
     "@atlas/storage": "workspace:*",
+    "@atlas/workspace": "workspace:*",
     "fastify": "^5.12.10",
     "ioredis": "^6.2.0",
     "zod": "^4.6.7"

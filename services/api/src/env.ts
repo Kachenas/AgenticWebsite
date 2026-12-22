@@ -28,6 +28,30 @@ export const apiEnvSchema = z.object({
   /** Root for documents and artifacts; relative paths resolve from the repository root. */
   STORAGE_ROOT: z.string().min(1).default("./storage"),
   DEFAULT_TASK_TIMEOUT_SECONDS: z.coerce.number().int().min(30).max(7_200).default(1_800),
+
+  /**
+   * Coding runtime for the Full-stack Developer (ADR-009). `fake` drives the real, authorized
+   * workspace tools from a script and calls no model; `claude-agent-sdk` is an explicit opt-in
+   * because it runs a paid, autonomous agent loop.
+   */
+  CODING_RUNTIME: z.enum(["claude-agent-sdk", "fake"]).default("fake"),
+  DEVELOPER_MODEL: z.string().min(1).default("claude-opus-5-5"),
+  DEVELOPER_EFFORT: z.enum(["low", "medium", "high", "xhigh", "max"]).default("high"),
+
+  /** Workspace broker (ADR-009). Relative paths resolve from the repository root. */
+  WORKSPACE_ROOT: z.string().min(1).default("./storage/workspaces"),
+  /** Defaults to a tag derived from the bundled Dockerfile, built on first use. */
+  WORKSPACE_IMAGE: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9._/-]*:[A-Za-z0-9._-]+$/)
+    .optional(),
+  WORKSPACE_CPUS: z.coerce.number().positive().max(16).default(2),
+  WORKSPACE_MEMORY_MB: z.coerce.number().int().min(256).max(65_536).default(2_048),
+  WORKSPACE_PIDS_LIMIT: z.coerce.number().int().min(32).max(4_096).default(256),
+  WORKSPACE_TMPFS_MB: z.coerce.number().int().min(16).max(8_192).default(256),
+  WORKSPACE_DISK_LIMIT_MB: z.coerce.number().int().min(64).max(102_400).default(2_048),
+  WORKSPACE_COMMAND_TIMEOUT_SECONDS: z.coerce.number().int().min(5).max(7_200).default(300),
+  WORKSPACE_MAX_OUTPUT_BYTES: z.coerce.number().int().min(1_024).max(4_194_304).default(65_536),
   DEFAULT_PROJECT_BUDGET_USD: z.coerce.number().positive().max(10_000).default(20),
 });
 

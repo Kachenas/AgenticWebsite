@@ -1,0 +1,16 @@
+[user]
+	name = Atlas Agent
+	email = agent@atlas.invalid
+[init]
+	defaultBranch = main
+[core]
+	fsmonitor = false
+[safe]
+	directory = *
+[protocol]
+	# No remote transports: workspaces have no network, and pushes require human approval.
+	allow = never
+[commit]
+	gpgSign = false
+[advice]
+	detachedHead = false

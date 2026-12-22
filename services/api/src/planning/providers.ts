@@ -1,10 +1,13 @@
 import {
   AnthropicProvider,
+  ClaudeAgentSdkRuntime,
+  FakeCodingRuntime,
   FakeProvider,
+  type CodingRuntime,
   type FakeReply,
   type ModelProvider,
 } from "@atlas/agent-runtime";
-import { sampleClarificationOutput, samplePlanOutput } from "@atlas/agents";
+import { sampleClarificationOutput, sampleDeveloperScript, samplePlanOutput } from "@atlas/agents";
 
 /**
  * Offline demo reply for `AI_PROVIDER=fake`: asks clarification questions for a fresh brief and
@@ -25,4 +28,11 @@ export function createModelProvider(kind: "anthropic" | "fake"): ModelProvider {
         usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
       })
     : new AnthropicProvider();
+}
+
+/** Coding runtime for developer runs (ADR-009). `fake` calls no model and spends nothing. */
+export function createCodingRuntime(kind: "claude-agent-sdk" | "fake"): CodingRuntime {
+  return kind === "fake"
+    ? new FakeCodingRuntime(sampleDeveloperScript)
+    : new ClaudeAgentSdkRuntime();
 }

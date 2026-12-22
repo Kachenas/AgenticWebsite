@@ -1,8 +1,8 @@
 import { z } from "zod";
 
-import { agentStatusSchema } from "./agent-status.js";
+import { agentRunOutcomeSchema, agentStatusSchema } from "./agent-status.js";
+import { developerRunInputSchema } from "./developer.js";
 import { actorTypeSchema } from "./statuses.js";
-import { projectManagerOutcomeSchema } from "./project-manager.js";
 
 export const BRIEF_MIN_LENGTH = 20;
 export const BRIEF_MAX_LENGTH = 20_000;
@@ -39,6 +39,8 @@ export const DOCUMENT_TYPES = [
   "clarification_response",
   "requirements",
   "project_plan",
+  /** Developer run result: summary, changed files, commit, and commands run (ADR-009). */
+  "implementation_report",
 ] as const;
 export const documentTypeSchema = z.enum(DOCUMENT_TYPES);
 export type DocumentType = z.infer<typeof documentTypeSchema>;
@@ -101,13 +103,15 @@ export const agentRunSchema = z.strictObject({
   id: z.uuid(),
   projectId: z.uuid(),
   agentKey: z.string(),
+  /** Task the run worked on (developer runs); null for planning runs. */
+  taskId: z.uuid().nullable(),
   status: agentStatusSchema,
-  outcome: projectManagerOutcomeSchema.nullable(),
+  outcome: agentRunOutcomeSchema.nullable(),
   provider: z.string(),
   model: z.string(),
   promptVersion: z.string().nullable(),
   correlationId: z.string().nullable(),
-  input: planningRunInputSchema,
+  input: z.union([planningRunInputSchema, developerRunInputSchema]),
   outputDocumentIds: z.array(z.uuid()),
   error: agentRunErrorSchema.nullable(),
   usage: agentRunUsageSchema,

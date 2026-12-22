@@ -8,7 +8,7 @@ export {
   type Logger,
 } from "./agent-step.js";
 export { CHECKPOINT_SCHEMA, createCheckpointer, type Checkpointer } from "./checkpointer.js";
-export { DocumentStore } from "./documents.js";
+export { DocumentStore, pendingDocument } from "./documents.js";
 export {
   toAgentRunDtos,
   toApprovalDto,
@@ -26,3 +26,18 @@ export { PlanningState, buildPlanningGraph, type PlanningStateValue } from "./gr
 export { cycleIfAdded } from "./tasks/dag.js";
 export { TaskCommandError, TaskService, toTaskDto, type TaskContext } from "./tasks/service.js";
 export { registerAgents } from "./agents.js";
+export {
+  WorkspaceCommandError,
+  WorkspaceService,
+  toWorkspaceDto,
+  type WorkspaceContext,
+  type WorkspaceServiceConfig,
+} from "./workspaces/service.js";
+export {
+  DEVELOPER_KEY,
+  DeveloperCommandError,
+  DeveloperExecutionService,
+  toToolCallDto,
+  type DeveloperConfig,
+  type DeveloperServiceDeps,
+} from "./developer/service.js";

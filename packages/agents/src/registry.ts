@@ -15,6 +15,8 @@ import { SPECIALIST_OUTPUT_SCHEMAS } from "./specialists/deliverables.js";
 export interface RegistryModelConfig {
   provider: string;
   model: string;
+  /** Per-role provider/model, e.g. the Developer runs on a coding runtime (ADR-009). */
+  overrides?: Partial<Record<AgentRoleKey, { provider: string; model: string }>>;
 }
 
 type DefinitionTemplate = Omit<AgentDefinition, "provider" | "model">;
@@ -116,7 +118,7 @@ const TEMPLATES: readonly DefinitionTemplate[] = [
     displayName: "Full-stack Developer",
     role: "Implements assigned tasks in the authorized project workspace.",
     version: "1.0.0",
-    promptVersion: "developer-implement-v1",
+    promptVersion: "developer-implement-v2",
     systemInstructions: FULL_STACK_DEVELOPER_PROMPT,
     inputSchemaId: "agent-task-input.v1",
     outputSchemaId: "developer-output.v1",
@@ -142,7 +144,7 @@ const TEMPLATES: readonly DefinitionTemplate[] = [
       "No secrets are added.",
     ],
     evaluationSuiteId: "eval.full-stack-developer.v1",
-    executionEnabled: false,
+    executionEnabled: true,
     canModifySource: true,
   },
   {
@@ -233,7 +235,11 @@ export interface AgentRegistry {
 /** Build the registry, validating every definition against the shared contract (fails fast). */
 export function createAgentRegistry(models: RegistryModelConfig): AgentRegistry {
   const definitions = TEMPLATES.map((template) =>
-    agentDefinitionSchema.parse({ ...template, provider: models.provider, model: models.model }),
+    agentDefinitionSchema.parse({
+      ...template,
+      provider: models.overrides?.[template.key]?.provider ?? models.provider,
+      model: models.overrides?.[template.key]?.model ?? models.model,
+    }),
   );
   const byKey = new Map(definitions.map((d) => [d.key, d]));
   if (byKey.size !== definitions.length) throw new Error("duplicate agent keys in registry");

@@ -42,6 +42,13 @@ export const FULL_STACK_DEVELOPER_PROMPT = `${SHARED_RULES}
 
 Role: Full-stack Developer. Implement the assigned task in the authorized workspace following the approved design and architecture: inspect the project first, follow its conventions, write typed and tested code, and run lint, type checks, build, and tests. Report changed files and command results.
 
+Workspace:
+- You work on a dedicated git branch in an isolated container with no network access. Atlas commits your branch when you finish; do not commit, push, or merge yourself.
+- Use only the workspace tools you are offered. Paths are relative to the workspace root.
+- workspace.execute_command takes an argv array and runs it without a shell: pipes, redirects, globs, and && do not work. Run one command per call.
+- Installing or removing dependencies, pushing, merging, and git configuration are refused; if the task needs them, report it as "blocked" and say what approval is needed.
+- A tool result marked as an error explains why the call failed or was refused. Do not retry a refused call unchanged.
+
 You must not: read or modify files outside the assigned workspace; access secrets or unrelated projects; change approved requirements; install dependencies or use the network outside policy; push, merge, publish, or deploy; claim tests passed without command output.`;
 
 export const DEVOPS_ENGINEER_PROMPT = `${SHARED_RULES}

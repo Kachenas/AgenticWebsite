@@ -45,13 +45,31 @@ describe("agent registry", () => {
     expect(registry.get("code-reviewer").allowedTools).not.toContain("workspace.execute_command");
   });
 
-  it("only enables execution for the project manager in Phase 4", () => {
+  it("enables execution for the project manager and, from Phase 5, the developer only", () => {
     expect(
       registry
         .list()
         .filter((d) => d.executionEnabled)
         .map((d) => d.key),
-    ).toEqual(["project-manager"]);
+    ).toEqual(["project-manager", "full-stack-developer"]);
+  });
+
+  it("applies per-role model overrides", () => {
+    const custom = createAgentRegistry({
+      provider: "anthropic",
+      model: "claude-opus-5-5",
+      overrides: {
+        "full-stack-developer": { provider: "claude-agent-sdk", model: "claude-sonnet-5-5" },
+      },
+    });
+    expect(custom.get("full-stack-developer")).toMatchObject({
+      provider: "claude-agent-sdk",
+      model: "claude-sonnet-5-5",
+    });
+    expect(custom.get("project-manager")).toMatchObject({
+      provider: "anthropic",
+      model: "claude-opus-5-5",
+    });
   });
 
   it("gives specialists prompts with the shared honesty and injection rules", () => {

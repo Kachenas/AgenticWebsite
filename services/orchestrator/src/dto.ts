@@ -1,5 +1,6 @@
 import {
   EMPTY_WORKFLOW_SUMMARY,
+  developerRunInputSchema,
   pendingActionSchema,
   planningRunInputSchema,
   workflowErrorSchema,
@@ -50,20 +51,24 @@ export async function toAgentRunDtos(
     listDocumentsForRuns(executor, ids),
   ]);
   return runs.map((run) => {
-    const input = planningRunInputSchema.safeParse(run.input);
+    const planning = planningRunInputSchema.safeParse(run.input);
+    const developer = planning.success ? null : developerRunInputSchema.safeParse(run.input);
     return {
       id: run.id,
       projectId: run.projectId,
       agentKey: run.agentKey,
+      taskId: run.taskId,
       status: run.status,
       outcome: run.outcome,
       provider: run.provider,
       model: run.model,
       promptVersion: run.promptVersion,
       correlationId: run.correlationId,
-      input: input.success
-        ? input.data
-        : { briefDocumentId: "00000000-0000-0000-0000-000000000000", clarificationRounds: [] },
+      input: planning.success
+        ? planning.data
+        : developer?.success
+          ? developer.data
+          : { briefDocumentId: "00000000-0000-0000-0000-000000000000", clarificationRounds: [] },
       outputDocumentIds: docs.filter((d) => d.agentRunId === run.id).map((d) => d.id),
       error: run.error
         ? {

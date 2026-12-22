@@ -1,9 +1,10 @@
 import {
   ACTOR_TYPES,
+  AGENT_RUN_OUTCOMES,
   AGENT_STATUSES,
   APPROVAL_STATUSES,
   DOCUMENT_TYPES,
-  PROJECT_MANAGER_OUTCOMES,
+  LIVE_WORKSPACE_STATUSES,
   TERMINAL_AGENT_STATUSES,
   ACTIVE_WORKFLOW_STATUSES,
   WORKFLOW_EVENT_TYPES,
@@ -13,6 +14,9 @@ import {
   TASK_STATUSES,
   WORKFLOW_PHASES,
   WORKFLOW_RUN_STATUSES,
+  TOOL_CALL_STATUSES,
+  WORKSPACE_STATUSES,
+  type WorkspaceResourceLimits,
 } from "@atlas/contracts";
 import { sql } from "drizzle-orm";
 import {
@@ -195,7 +199,7 @@ export const agentRuns = pgTable(
     model: text("model").notNull(),
     status: text("status", { enum: AGENT_STATUSES }).notNull().default("queued"),
     /** Result kind once completed (e.g. `plan`, `clarification_needed`). */
-    outcome: text("outcome", { enum: PROJECT_MANAGER_OUTCOMES }),
+    outcome: text("outcome", { enum: AGENT_RUN_OUTCOMES }),
     promptVersion: text("prompt_version"),
     correlationId: text("correlation_id"),
     /** Compact, validated input references (document ids), never document contents. */
@@ -216,7 +220,7 @@ export const agentRuns = pgTable(
     check("agent_runs_status_check", inList(t.status, AGENT_STATUSES)),
     check(
       "agent_runs_outcome_check",
-      sql`${t.outcome} is null or ${inList(t.outcome, PROJECT_MANAGER_OUTCOMES)}`,
+      sql`${t.outcome} is null or ${inList(t.outcome, AGENT_RUN_OUTCOMES)}`,
     ),
     // At most one active run per agent per project (ADR-006). Enforced by the database so
     // concurrent submissions cannot both start.
@@ -471,5 +475,73 @@ export const taskEvents = pgTable(
     index("task_events_project_occurred_idx").on(t.projectId, t.occurredAt),
     check("task_events_type_check", inList(t.eventType, TASK_EVENT_TYPES)),
     check("task_events_actor_type_check", inList(t.actorType, ACTOR_TYPES)),
+  ],
+);
+
+/**
+ * Isolated execution workspaces (ARCHITECTURE.md §8.1 `workspaces`, §11; ADR-009). One live
+ * workspace per project: concurrent tasks use separate git worktrees inside it.
+ */
+export const workspaces = pgTable(
+  "workspaces",
+  {
+    id: id(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "restrict" }),
+    provider: text("provider").notNull(),
+    /** Provider handle, e.g. the container name. Null until provisioned. */
+    externalId: text("external_id"),
+    /** Directory name under WORKSPACE_ROOT (never an absolute host path). */
+    rootPath: text("root_path").notNull(),
+    status: text("status", { enum: WORKSPACE_STATUSES }).notNull().default("provisioning"),
+    image: text("image").notNull(),
+    networkPolicy: text("network_policy").notNull().default("none"),
+    resourceLimits: jsonb("resource_limits").$type<WorkspaceResourceLimits>().notNull(),
+    lastError: jsonb("last_error").$type<AgentRunErrorJson>(),
+    destroyedAt: timestamptz("destroyed_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("workspaces_project_status_idx").on(t.projectId, t.status),
+    uniqueIndex("workspaces_one_live_per_project_idx")
+      .on(t.projectId)
+      .where(
+        sql`${t.status} in (${sql.raw(LIVE_WORKSPACE_STATUSES.map((s) => `'${s}'`).join(", "))})`,
+      ),
+    check("workspaces_status_check", inList(t.status, WORKSPACE_STATUSES)),
+    check("workspaces_network_policy_check", sql`${t.networkPolicy} = 'none'`),
+  ],
+);
+
+/** Every tool call an agent makes, allowed or denied (ARCHITECTURE.md §8.1 `tool_calls`). */
+export const toolCalls = pgTable(
+  "tool_calls",
+  {
+    id: id(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "restrict" }),
+    agentRunId: uuid("agent_run_id")
+      .notNull()
+      .references(() => agentRuns.id, { onDelete: "restrict" }),
+    taskId: uuid("task_id").references(() => tasks.id, { onDelete: "restrict" }),
+    workspaceId: uuid("workspace_id").references(() => workspaces.id, { onDelete: "restrict" }),
+    toolName: text("tool_name").notNull(),
+    status: text("status", { enum: TOOL_CALL_STATUSES }).notNull(),
+    /** Redacted, bounded summaries: never full file contents or command output. */
+    inputSummary: jsonb("input_summary").$type<JsonObject>().notNull().default({}),
+    outputSummary: jsonb("output_summary").$type<JsonObject>().notNull().default({}),
+    error: jsonb("error").$type<{ code: string; message: string }>(),
+    durationMs: integer("duration_ms").notNull().default(0),
+    correlationId: text("correlation_id"),
+    startedAt: timestamptz("started_at").notNull(),
+    sequence: integer("sequence").generatedAlwaysAsIdentity(),
+  },
+  (t) => [
+    index("tool_calls_agent_run_sequence_idx").on(t.agentRunId, t.sequence),
+    index("tool_calls_project_started_idx").on(t.projectId, t.startedAt),
+    check("tool_calls_status_check", inList(t.status, TOOL_CALL_STATUSES)),
   ],
 );

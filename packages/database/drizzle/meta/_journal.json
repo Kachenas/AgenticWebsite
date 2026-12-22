@@ -29,6 +29,13 @@
       "when": 1797606291788,
       "tag": "0003_tasks_dependencies_events",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797903916674,
+      "tag": "0004_workspaces_tool_calls",
+      "breakpoints": true
     }
   ]
 }

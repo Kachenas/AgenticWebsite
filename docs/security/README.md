@@ -28,16 +28,51 @@ they are produced (threat models, workspace-isolation validation, review records
 - **Lint guards.** `no-console` is an error so application logging goes through Pino (redaction is
   configured in Phase 1/9); `no-explicit-any` forces validation of untrusted data with Zod.
 
+## Workspace isolation and agent tools (Phase 5, ADR-009)
+
+Coding agents are untrusted workloads. Controls are enforced by the runtime and verified by
+integration tests against a real Docker daemon (`packages/workspace/tests`,
+`services/orchestrator/tests/developer.integration.test.ts`).
+
+- **Container baseline.** Non-root (`10001`), `--network none`, `--cap-drop ALL`,
+  `no-new-privileges`, read-only root filesystem, size-limited `/tmp`, CPU/memory/pids/nofile
+  limits. The only mount is the workspace directory; never the Docker socket, home, SSH, cloud,
+  or Atlas credentials. No host environment variables are passed in. Tests assert each of these.
+- **Host never touches workspace files.** Git and file operations run inside the container, so
+  hostile hooks/config cannot execute on the host. File access resolves `realpath` in the
+  container: symlinks cannot escape the task root; `.git` is never readable or writable.
+- **Commands are argv arrays, never shell strings**, with an in-container kill timeout, bounded
+  output, and a soft disk quota. The command policy (`workspace-commands.v1`) refuses shells,
+  remote/push/config git operations, `npx`/`exec`, and `.git` mutation; dependency installation
+  and merges return `requires_approval` and are audited. The policy is not the sandbox: allowed
+  programs can spawn others, so containment relies on the container.
+- **Authorization outside the prompt.** Every tool call checks the agent's allowlist,
+  `canModifySource`, that the run is `working` on this task, that the task is `in_progress` and
+  assigned to the agent, that the workspace is `ready` and belongs to the project, and the
+  tool-call limit. Every call (allowed or denied) is recorded in `tool_calls` with a bounded,
+  redacted summary; unrecordable calls fail closed.
+- **Provider credentials stay out of the sandbox.** The Claude Agent SDK runs on the host with all
+  built-in tools disabled, no filesystem settings/hooks/CLAUDE.md, a strict MCP config containing
+  only Atlas tools, `dontAsk` permissions, and an environment limited to credential and proxy
+  variables (no database/Redis URLs). The container never receives provider keys.
+- **Paid runtimes are opt-in.** `CODING_RUNTIME` defaults to `fake` (no model calls).
+- **Supply chain.** The SDK is pinned to a version that satisfies pnpm's minimum release age; no
+  release-age exclusions are configured.
+
+Known limitations: Docker is not a complete boundary against hostile code (use VM-backed sandboxes
+before running untrusted third-party repositories at scale); the disk quota is soft; dependency
+installation needs an approval flow and egress proxy that do not exist yet.
+
 ## Planned documents
 
-| Document                       | Phase |
-| ------------------------------ | ----- |
-| Threat model (engine + agents) | 1–2   |
-| Secrets & credential handling  | 2     |
-| Workspace isolation validation | 5     |
-| Network egress policy          | 5     |
-| Prompt-injection test cases    | 4, 11 |
-| Backup/restore procedure       | 11    |
+| Document                       | Phase                                 |
+| ------------------------------ | ------------------------------------- |
+| Threat model (engine + agents) | 1–2                                   |
+| Secrets & credential handling  | 2                                     |
+| Workspace isolation validation | 5 (above; automated tests)            |
+| Network egress policy          | 5 (none) → proxy with approvals later |
+| Prompt-injection test cases    | 4, 11                                 |
+| Backup/restore procedure       | 11                                    |
 
 ## Reporting
 

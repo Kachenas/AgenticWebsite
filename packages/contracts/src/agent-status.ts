@@ -39,3 +39,18 @@ const terminalStatuses: ReadonlySet<AgentStatus> = new Set(TERMINAL_AGENT_STATUS
 export function isTerminalAgentStatus(status: AgentStatus): boolean {
   return terminalStatuses.has(status);
 }
+
+/**
+ * Result kinds a completed run can record. The Project Manager produces `clarification_needed`
+ * or `plan` (ADR-006); the Developer produces `implemented`, `needs_review`, or `blocked`
+ * (ADR-009). Failures are expressed by the `failed` status and an error, not by an outcome.
+ */
+export const AGENT_RUN_OUTCOMES = [
+  "clarification_needed",
+  "plan",
+  "implemented",
+  "needs_review",
+  "blocked",
+] as const;
+export const agentRunOutcomeSchema = z.enum(AGENT_RUN_OUTCOMES);
+export type AgentRunOutcome = z.infer<typeof agentRunOutcomeSchema>;

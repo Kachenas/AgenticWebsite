@@ -100,3 +100,21 @@ export {
   type TaskRecord,
   type TaskRow,
 } from "./repositories/tasks.js";
+export {
+  LIVE_WORKSPACE_STATUS_LIST,
+  countToolCalls,
+  getLiveWorkspace,
+  getWorkspace,
+  getWorkspaceForUpdate,
+  insertWorkspace,
+  listToolCalls,
+  listWorkspaces,
+  listWorkspacesByStatus,
+  recordToolCall,
+  updateWorkspace,
+  type ToolCallInsert,
+  type ToolCallRow,
+  type WorkspaceInsert,
+  type WorkspacePatch,
+  type WorkspaceRow,
+} from "./repositories/workspaces.js";
