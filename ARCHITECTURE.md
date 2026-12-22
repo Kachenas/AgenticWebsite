@@ -659,7 +659,7 @@ Each ADR should include:
 - Consequences.
 - Date/status.
 
-Recorded so far (see `docs/adr/README.md`): ADR-001 baseline stack; ADR-002 monorepo conventions; ADR-003 PostgreSQL host port; ADR-004 persistence conventions; ADR-005 storage adapter; ADR-006 agent execution and provider adapter; ADR-007 LangGraph planning workflow; ADR-008 tasks, delegation, and agent registry; ADR-009 workspace broker, Docker isolation, and coding runtime (Claude Agent SDK); ADR-010 QA browser, defects, and feedback loop; ADR-011 local owner authentication; ADR-012 realtime event delivery and the office; ADR-013 3D office and asset pipeline; ADR-014 observability, budgets, and agent evaluations; ADR-015 website factory, templates, and delivery packages (proposed).
+Recorded so far (see `docs/adr/README.md`): ADR-001 baseline stack; ADR-002 monorepo conventions; ADR-003 PostgreSQL host port; ADR-004 persistence conventions; ADR-005 storage adapter; ADR-006 agent execution and provider adapter; ADR-007 LangGraph planning workflow; ADR-008 tasks, delegation, and agent registry; ADR-009 workspace broker, Docker isolation, and coding runtime (Claude Agent SDK); ADR-010 QA browser, defects, and feedback loop; ADR-011 local owner authentication; ADR-012 realtime event delivery and the office; ADR-013 3D office and asset pipeline; ADR-014 observability, budgets, and agent evaluations; ADR-015 website factory, templates, and delivery packages.
 
 Record decisions such as:
 - Selecting LangGraph.js.

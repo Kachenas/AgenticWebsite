@@ -1,8 +1,8 @@
 # ADR-015: Website factory, templates, and delivery packages
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-22
-- **Deciders:** Technical lead (proposal); project owner (approval pending)
+- **Deciders:** Technical lead (proposal); project owner (approved 2026-12-22)
 
 ## Context
 
