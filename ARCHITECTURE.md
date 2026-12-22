@@ -121,7 +121,7 @@ Responsibilities:
 
 The office UI must not call model providers directly and must not make authorization decisions.
 
-Implemented (ADR-012): Vue 3 + TypeScript + Vite in `apps/office`; it reaches the API through a same-origin proxy (`/api`, `/socket.io`), validates every response with the shared Zod contracts, and never renders data as HTML. The 3D office (`/office`, ADR-013 proposed) is a lazy route whose Three.js scene loads only when opened, with a floor-plan fallback.
+Implemented (ADR-012): Vue 3 + TypeScript + Vite in `apps/office`; it reaches the API through a same-origin proxy (`/api`, `/socket.io`), validates every response with the shared Zod contracts, and never renders data as HTML. The 3D office (`/office`, ADR-013) is a lazy route whose Three.js scene loads only when opened, with a floor-plan fallback.
 
 ### 4.2 API service
 
@@ -512,7 +512,7 @@ Animations are presentation only. Never use an animation as evidence that a task
 - Respect reduced-motion preferences.
 - Measure frame rate on the target MacBook before adding visual complexity.
 
-Implemented (ADR-013, proposed): `apps/office/src/office3d`. The office GLB and a skinned avatar GLB (seven-bone rig, one clip per §10.3 state) are generated from code and committed; a test fails when they are stale, and the runtime validates their node, bone, material, and clip conventions so hand-made models can replace them. Avatar state is derived only from persisted agent runs (`derivePresence`); a finished run shows `completed`/`failed` for 8 s after its `endedAt`, roles Atlas cannot run yet are shown inactive. Furniture is instanced and each avatar takes two draw calls; reduced motion renders a still pose on demand. Measured on the target MacBook (Apple M4, pixel ratio 2): 60 fps, p95 16.8 ms, 53 draw calls, ready in 240 ms. The floor plan is the non-3D mode and the automatic fallback when WebGL 2 or the assets are unavailable.
+Implemented (ADR-013): `apps/office/src/office3d`. The office GLB and a skinned avatar GLB (seven-bone rig, one clip per §10.3 state) are generated from code and committed; a test fails when they are stale, and the runtime validates their node, bone, material, and clip conventions so hand-made models can replace them. Avatar state is derived only from persisted agent runs (`derivePresence`); a finished run shows `completed`/`failed` for 8 s after its `endedAt`, roles Atlas cannot run yet are shown inactive. Furniture is instanced and each avatar takes two draw calls; reduced motion renders a still pose on demand. Measured on the target MacBook (Apple M4, pixel ratio 2): 60 fps, p95 16.8 ms, 53 draw calls, ready in 240 ms. The floor plan is the non-3D mode and the automatic fallback when WebGL 2 or the assets are unavailable.
 
 ## 11. Workspace and execution security
 
@@ -655,7 +655,7 @@ Each ADR should include:
 - Consequences.
 - Date/status.
 
-Recorded so far (see `docs/adr/README.md`): ADR-001 baseline stack; ADR-002 monorepo conventions; ADR-003 PostgreSQL host port; ADR-004 persistence conventions; ADR-005 storage adapter; ADR-006 agent execution and provider adapter; ADR-007 LangGraph planning workflow; ADR-008 tasks, delegation, and agent registry; ADR-009 workspace broker, Docker isolation, and coding runtime (Claude Agent SDK); ADR-010 QA browser, defects, and feedback loop; ADR-011 local owner authentication; ADR-012 realtime event delivery and the office; ADR-013 3D office and asset pipeline (proposed).
+Recorded so far (see `docs/adr/README.md`): ADR-001 baseline stack; ADR-002 monorepo conventions; ADR-003 PostgreSQL host port; ADR-004 persistence conventions; ADR-005 storage adapter; ADR-006 agent execution and provider adapter; ADR-007 LangGraph planning workflow; ADR-008 tasks, delegation, and agent registry; ADR-009 workspace broker, Docker isolation, and coding runtime (Claude Agent SDK); ADR-010 QA browser, defects, and feedback loop; ADR-011 local owner authentication; ADR-012 realtime event delivery and the office; ADR-013 3D office and asset pipeline.
 
 Record decisions such as:
 - Selecting LangGraph.js.
