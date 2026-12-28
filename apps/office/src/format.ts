@@ -45,6 +45,8 @@ const TONES: Record<Exclude<Tone, "neutral">, readonly string[]> = {
     "online",
     "active",
     "ok",
+    "fresh",
+    "succeeded",
   ],
   bad: [
     "failed",
@@ -57,6 +59,7 @@ const TONES: Record<Exclude<Tone, "neutral">, readonly string[]> = {
     "stale",
     "orphaned",
     "exhausted",
+    "denied",
   ],
   warn: [
     "waiting",
@@ -72,6 +75,9 @@ const TONES: Record<Exclude<Tone, "neutral">, readonly string[]> = {
     "stalled",
     "warning",
     "experimental",
+    "draining",
+    "disabled",
+    "revision_requested",
   ],
   busy: [
     "running",

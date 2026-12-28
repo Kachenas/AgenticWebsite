@@ -83,7 +83,12 @@ function tools(agent: AgentSummary): string {
             :to="{ name: 'project', params: { projectId: run.projectId } }"
             >project</RouterLink
           >
-          <span class="muted small">{{ timeAgo(run.createdAt) }}</span>
+          <RouterLink
+            class="small"
+            :to="{ name: 'run', params: { runId: run.id } }"
+            :data-testid="`run-link-${run.id}`"
+            >{{ timeAgo(run.createdAt) }}</RouterLink
+          >
         </li>
       </ul>
     </aside>

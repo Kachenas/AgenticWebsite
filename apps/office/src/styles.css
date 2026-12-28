@@ -560,6 +560,12 @@ label {
   color: var(--muted);
   font-weight: 600;
 }
+/* Tool calls a run was refused or that failed: a left rule, so the badge is not the only cue. */
+.table tr.denied td:first-child,
+.table tr.failed td:first-child {
+  box-shadow: inset 3px 0 0 var(--bad);
+  padding-left: 0.5rem;
+}
 .stats {
   display: grid;
   grid-template-columns: max-content 1fr;

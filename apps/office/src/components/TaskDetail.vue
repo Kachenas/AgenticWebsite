@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isTerminalAgentStatus, type AgentRun } from "@atlas/contracts";
 import { computed, ref } from "vue";
 
 import { api } from "../api/endpoints.js";
@@ -31,6 +32,54 @@ async function packageBranch() {
     delivery.value = `Packaging ${created.branch}; see Deliveries on the overview.`;
   } catch (e) {
     delivery.value = errorMessage(e);
+  }
+}
+
+// Cancel a developer or QA run (planning runs are cancelled through their workflow). In queue
+// mode a run on another worker is only marked for cancellation; that worker stops it, and the
+// run list updates from the resulting events.
+const CANCELLABLE_AGENTS = new Set(["full-stack-developer", "qa-engineer"]);
+const cancellable = (r: AgentRun) =>
+  CANCELLABLE_AGENTS.has(r.agentKey) && !isTerminalAgentStatus(r.status);
+const confirming = ref<string | null>(null);
+const cancelling = ref<string | null>(null);
+const cancelNote = ref<{ runId: string; text: string; error: boolean } | null>(null);
+async function cancelRun(runId: string) {
+  confirming.value = null;
+  cancelling.value = runId;
+  try {
+    const result = await api.cancelRun(runId);
+    cancelNote.value = {
+      runId,
+      text:
+        result.status === "cancelled"
+          ? "Run cancelled."
+          : "Cancellation requested; the worker running it will stop it.",
+      error: false,
+    };
+    await detail.refresh();
+  } catch (e) {
+    cancelNote.value = { runId, text: errorMessage(e), error: true };
+  } finally {
+    cancelling.value = null;
+  }
+}
+
+// Cancelling a QA loop stops further QA and fix rounds; a run already in progress keeps going
+// until it finishes or is cancelled from the run list below.
+const confirmingLoop = ref(false);
+const loopNote = ref<{ text: string; error: boolean } | null>(null);
+async function cancelLoop(loopId: string) {
+  confirmingLoop.value = false;
+  try {
+    const result = await api.cancelQaLoop(loopId);
+    loopNote.value =
+      result.status === "cancelled"
+        ? { text: "QA loop cancelled; no further QA or fix rounds will start.", error: false }
+        : { text: `The loop had already ended (${result.status}).`, error: false };
+    await detail.refresh();
+  } catch (e) {
+    loopNote.value = { text: errorMessage(e), error: true };
   }
 }
 </script>
@@ -70,6 +119,34 @@ async function packageBranch() {
           <span class="small">{{ loop.qaRuns }} / {{ loop.maxQaRuns }} QA runs</span>
         </p>
         <p v-if="loop.escalationReason" class="error">Needs you: {{ loop.escalationReason }}</p>
+        <p v-if="loop.status === 'active'" class="row">
+          <template v-if="confirmingLoop">
+            <span class="small">Stop QA and fix rounds for this task?</span>
+            <button
+              type="button"
+              class="danger"
+              data-testid="confirm-cancel-loop"
+              @click="cancelLoop(loop.id)"
+            >
+              Yes, stop loop
+            </button>
+            <button type="button" class="secondary" @click="confirmingLoop = false">
+              Keep looping
+            </button>
+          </template>
+          <button
+            v-else
+            type="button"
+            class="secondary"
+            data-testid="cancel-loop"
+            @click="confirmingLoop = true"
+          >
+            Stop QA loop
+          </button>
+        </p>
+        <p v-if="loopNote" :class="loopNote.error ? 'error small' : 'muted small'" role="status">
+          {{ loopNote.text }}
+        </p>
       </template>
 
       <template v-if="detail.data.value.defects.length">
@@ -132,7 +209,44 @@ async function packageBranch() {
             }}<template v-if="r.outcome"> · {{ label(r.outcome) }}</template></span
           >
           <span v-if="r.error" class="error small">{{ r.error.message }}</span>
-          <span class="muted small">{{ timeAgo(r.createdAt) }}</span>
+          <RouterLink
+            class="small"
+            :to="{ name: 'run', params: { runId: r.id } }"
+            :data-testid="`run-link-${r.id}`"
+            >{{ timeAgo(r.createdAt) }}</RouterLink
+          >
+          <template v-if="cancellable(r)">
+            <template v-if="confirming === r.id">
+              <span class="small">Stop this run?</span>
+              <button
+                type="button"
+                class="danger"
+                :data-testid="`confirm-cancel-${r.id}`"
+                @click="cancelRun(r.id)"
+              >
+                Yes, cancel
+              </button>
+              <button type="button" class="secondary" @click="confirming = null">
+                Keep running
+              </button>
+            </template>
+            <button
+              v-else
+              type="button"
+              class="secondary"
+              :data-testid="`cancel-run-${r.id}`"
+              :disabled="cancelling === r.id"
+              @click="confirming = r.id"
+            >
+              {{ cancelling === r.id ? "Cancelling…" : "Cancel run" }}
+            </button>
+          </template>
+          <span
+            v-if="cancelNote?.runId === r.id"
+            :class="cancelNote.error ? 'error small' : 'muted small'"
+            role="status"
+            >{{ cancelNote.text }}</span
+          >
         </li>
       </ul>
 

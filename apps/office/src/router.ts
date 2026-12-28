@@ -7,8 +7,10 @@ import LoginView from "./views/LoginView.vue";
 import MonitoringView from "./views/MonitoringView.vue";
 import ProjectView from "./views/ProjectView.vue";
 import ProjectsView from "./views/ProjectsView.vue";
+import RunView from "./views/RunView.vue";
 import TemplatesView from "./views/TemplatesView.vue";
 import TraceView from "./views/TraceView.vue";
+import WorkersView from "./views/WorkersView.vue";
 
 export const router = createRouter({
   history: createWebHistory(),
@@ -22,6 +24,8 @@ export const router = createRouter({
     { path: "/office", name: "office", component: () => import("./views/OfficeView.vue") },
     { path: "/monitoring", name: "monitoring", component: MonitoringView },
     { path: "/templates", name: "templates", component: TemplatesView },
+    { path: "/workers", name: "workers", component: WorkersView },
+    { path: "/runs/:runId", name: "run", component: RunView, props: true },
     { path: "/traces/:traceId", name: "trace", component: TraceView, props: true },
     { path: "/tasks/:taskId/trace", name: "task-trace", component: TraceView, props: true },
   ],

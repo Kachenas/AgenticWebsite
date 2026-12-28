@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  ACTIVE_WORKFLOW_STATUSES,
   clarificationRequestSchema,
   projectPlanSchema,
   requirementsSchema,
@@ -35,6 +36,22 @@ const canStart = computed(
     ["failed", "cancelled"].includes(workflow.value.status) ||
     workflow.value.outcome === "rejected",
 );
+
+// Pause takes effect at the next step boundary; until then resume withdraws the request.
+// Cancelling also cancels a pending approval, so it asks for confirmation first.
+const isActive = computed(
+  () =>
+    !!workflow.value &&
+    (ACTIVE_WORKFLOW_STATUSES as readonly string[]).includes(workflow.value.status),
+);
+const pausePending = computed(
+  () => workflow.value?.status === "running" && workflow.value.pauseRequested,
+);
+const canPause = computed(
+  () => workflow.value?.status === "running" && !workflow.value.pauseRequested,
+);
+const canResume = computed(() => workflow.value?.status === "paused" || pausePending.value);
+const confirmingCancel = ref(false);
 
 const brief = ref("");
 const answers = reactive<Record<string, string>>({});
@@ -89,6 +106,12 @@ async function act(fn: () => Promise<unknown>) {
   }
 }
 
+const pause = (id: string) => act(() => api.pauseWorkflow(id));
+const resume = (id: string) => act(() => api.resumeWorkflow(id));
+const cancel = (id: string) => {
+  confirmingCancel.value = false;
+  return act(() => api.cancelWorkflow(id));
+};
 const start = () => act(() => api.startWorkflow(props.projectId, brief.value.trim()));
 const answer = (workflowId: string) =>
   act(() =>
@@ -134,6 +157,63 @@ const decide = (approvalId: string, decision: ApprovalDecision) =>
     </form>
 
     <template v-else-if="workflow">
+      <div v-if="isActive" class="actions" data-testid="workflow-controls">
+        <button
+          v-if="canPause"
+          type="button"
+          class="secondary"
+          :disabled="busy"
+          data-testid="pause-workflow"
+          @click="pause(workflow.id)"
+        >
+          Pause
+        </button>
+        <button
+          v-if="canResume"
+          type="button"
+          class="secondary"
+          :disabled="busy"
+          data-testid="resume-workflow"
+          @click="resume(workflow.id)"
+        >
+          {{ pausePending ? "Keep going" : "Resume" }}
+        </button>
+        <template v-if="confirmingCancel">
+          <span class="small"
+            >Cancel planning?<template v-if="workflow.pendingAction?.type === 'approval'">
+              The pending plan approval is cancelled too.</template
+            ></span
+          >
+          <button
+            type="button"
+            class="danger"
+            :disabled="busy"
+            data-testid="confirm-cancel-workflow"
+            @click="cancel(workflow.id)"
+          >
+            Yes, cancel
+          </button>
+          <button type="button" class="secondary" @click="confirmingCancel = false">
+            Keep planning
+          </button>
+        </template>
+        <button
+          v-else
+          type="button"
+          class="secondary"
+          :disabled="busy"
+          data-testid="cancel-workflow"
+          @click="confirmingCancel = true"
+        >
+          Cancel planning
+        </button>
+      </div>
+      <p v-if="pausePending" class="muted small" role="status">
+        Pause requested; planning stops after the current step.
+      </p>
+      <p v-if="workflow.status === 'paused'" class="muted" role="status">
+        Planning is paused. Resume to continue where it stopped.
+      </p>
       <p v-if="workflow.status === 'running'" class="muted">The Project Manager is working…</p>
       <p v-if="workflow.outcome === 'approved'" class="good-text">
         Plan approved. Tasks were created from it.

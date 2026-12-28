@@ -26,7 +26,10 @@ import {
   taskExecutionSchema,
   taskSchema,
   toolCallSchema,
+  workerSchema,
   workflowRunSchema,
+  workspaceDetailSchema,
+  workspaceSchema,
   type ApprovalDecision,
   type ApprovalStatus,
 } from "@atlas/contracts";
@@ -57,6 +60,12 @@ export const api = {
     request("POST", `/workflows/${workflowId}/clarifications`, workflowRunSchema, { answers }),
   retryWorkflow: (workflowId: string) =>
     request("POST", `/workflows/${workflowId}/retry`, workflowRunSchema),
+  pauseWorkflow: (workflowId: string) =>
+    request("POST", `/workflows/${workflowId}/pause`, workflowRunSchema),
+  resumeWorkflow: (workflowId: string) =>
+    request("POST", `/workflows/${workflowId}/resume`, workflowRunSchema),
+  cancelWorkflow: (workflowId: string) =>
+    request("POST", `/workflows/${workflowId}/cancel`, workflowRunSchema),
   document: (id: string) => request("GET", `/documents/${id}`, documentWithContentSchema),
   documents: (projectId: string) =>
     list(`/projects/${projectId}/documents`, documentMetadataSchema),
@@ -87,6 +96,7 @@ export const api = {
     ),
   defects: (taskId: string) => list(`/tasks/${taskId}/defects`, defectSchema),
   qaLoops: (taskId: string) => list(`/tasks/${taskId}/qa-loops`, qaLoopSchema),
+  cancelQaLoop: (loopId: string) => request("POST", `/qa-loops/${loopId}/cancel`, qaLoopSchema),
   artifacts: (projectId: string) => list(`/projects/${projectId}/artifacts`, artifactSchema),
   artifactUrl: (id: string) => `/api/artifacts/${id}/content`,
 
@@ -124,4 +134,25 @@ export const api = {
   createDelivery: (projectId: string, taskId?: string) =>
     request("POST", `/projects/${projectId}/deliveries`, deliverySchema, taskId ? { taskId } : {}),
   delivery: (id: string) => request("GET", `/deliveries/${id}`, deliveryDetailSchema),
+
+  // Workspaces (ADR-009, ADR-016). Destroy removes the container; purge deletes the files and
+  // is owner-only, typed-confirmation, and irreversible.
+  workspaces: (projectId: string) => list(`/projects/${projectId}/workspaces`, workspaceSchema),
+  workspace: (id: string) => request("GET", `/workspaces/${id}`, workspaceDetailSchema),
+  destroyWorkspace: (id: string) => request("POST", `/workspaces/${id}/destroy`, workspaceSchema),
+  purgeWorkspace: (id: string, confirm: string) =>
+    request("POST", `/workspaces/${id}/purge`, workspaceSchema, { confirm }),
+
+  // Execution workers (ADR-017). `queue` is null when work runs inline in the API.
+  workers: () =>
+    request(
+      "GET",
+      "/workers",
+      z.object({
+        items: z.array(workerSchema),
+        queue: z.record(z.string(), z.record(z.string(), z.number())).nullable(),
+      }),
+    ),
+  setWorkerStatus: (id: string, status: "active" | "disabled") =>
+    request("PUT", `/workers/${encodeURIComponent(id)}/status`, workerSchema, { status }),
 };

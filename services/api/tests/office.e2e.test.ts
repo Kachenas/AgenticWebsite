@@ -6,13 +6,14 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import { FakeProvider } from "@atlas/agent-runtime";
-import { createAgentRegistry } from "@atlas/agents";
+import { FakeCodingRuntime, FakeProvider } from "@atlas/agent-runtime";
+import { createAgentRegistry, sampleDeveloperScript } from "@atlas/agents";
 import {
   createProjectRepository,
   insertSpans,
   listStreamEventsAfter,
   maxEventSequences,
+  registerWorker,
   upsertHeartbeats,
 } from "@atlas/database";
 import {
@@ -21,6 +22,7 @@ import {
   type TestDatabase,
 } from "@atlas/database/testing";
 import {
+  DeveloperExecutionService,
   DocumentStore,
   TaskService,
   WebsiteFactory,
@@ -67,6 +69,7 @@ let storageRoot: string;
 let outDir: string;
 let checkpointer: Checkpointer;
 let engine: WorkflowEngine;
+let developer: DeveloperExecutionService;
 let app: FastifyInstance;
 let office: PreviewServer;
 let control: Server;
@@ -101,23 +104,42 @@ beforeAll(async () => {
   const workspaceProvider = new LocalDockerWorkspaceProvider({
     workspaceRoot: path.join(storageRoot, "workspaces"),
   });
+  const workspaces = new WorkspaceService(testDb.db, workspaceProvider, {
+    image: workspaceProvider.image,
+    limits: {
+      cpus: 1,
+      memoryMb: 512,
+      pidsLimit: 128,
+      tmpfsMb: 64,
+      diskLimitMb: 512,
+      maxCommandSeconds: 30,
+      maxOutputBytes: 16_384,
+    },
+  });
   const factory = new WebsiteFactory({
     db: testDb.db,
     documents,
     storage: new LocalFileStorage({ rootDir: storageRoot }),
-    workspaces: new WorkspaceService(testDb.db, workspaceProvider, {
-      image: workspaceProvider.image,
-      limits: {
-        cpus: 1,
-        memoryMb: 512,
-        pidsLimit: 128,
-        tmpfsMb: 64,
-        diskLimitMb: 512,
-        maxCommandSeconds: 30,
-        maxOutputBytes: 16_384,
-      },
-    }),
+    workspaces,
     templates,
+    logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
+  });
+  // Execution routes (workspaces, tool calls, run cancel) with the offline coding runtime; no
+  // developer run is started in this flow.
+  developer = new DeveloperExecutionService({
+    db: testDb.db,
+    documents,
+    tasks,
+    registry,
+    workspaces,
+    runtime: new FakeCodingRuntime(sampleDeveloperScript),
+    agentId: agentIds.get("full-stack-developer") ?? "",
+    config: {
+      model: "claude-opus-5-5",
+      effort: "high",
+      runTimeoutMs: 60_000,
+      projectBudgetUsd: 20,
+    },
     logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
   });
   engine = new WorkflowEngine({
@@ -146,7 +168,10 @@ beforeAll(async () => {
     readinessChecks: {},
     workflows: { engine, queries: new WorkflowQueries(testDb.db, documents) },
     tasks: { service: tasks, registry, agentIds },
+    execution: { workspaces, developer },
     factory,
+    // Inline mode (no queue): the Workers page lists registered workers only.
+    workers: { db: testDb.db },
     auth: {
       mode: "token",
       accessToken: TOKEN,
@@ -168,6 +193,14 @@ beforeAll(async () => {
       },
       options: { intervalMs: 100 },
     },
+  });
+  await registerWorker(testDb.db, {
+    id: "e2e-worker",
+    name: "e2e worker",
+    host: "e2e-host",
+    version: "0.0.0",
+    capabilities: ["developer_run", "qa_run"],
+    heartbeatIntervalMs: 10_000,
   });
   await app.listen({ host: "127.0.0.1", port: 0 });
   heartbeats.start();
@@ -228,6 +261,7 @@ afterAll(async () => {
     });
   });
   await engine.shutdown();
+  await developer.shutdown();
   await app.close();
   await checkpointer.close();
   await testDb.destroy();
@@ -295,7 +329,7 @@ describe("Atlas Office in a real browser", () => {
       "live update without reload",
       "recovered after reconnect by re-fetching state",
       "activity timeline",
-      "approval inbox and agent directory",
+      "approval inbox and history; agent directory; run details",
       "anonymous approval decision refused (401)",
       "3D office loaded lazily; every agent placed",
       "agents sit in their role's room",
@@ -305,6 +339,8 @@ describe("Atlas Office in a real browser", () => {
       "3D asset failure falls back to the floor plan",
       "monitoring: components, budgets, and a request trace",
       "website template chosen with the plan; catalog shown",
+      "planning cancelled from the project; brief form returns; workspace tab",
+      "workers: inline mode explained; worker disabled and re-enabled",
       "signed out",
     ]);
     expect(await readdir(outDir)).toEqual(

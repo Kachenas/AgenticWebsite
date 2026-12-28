@@ -127,12 +127,22 @@ try {
   await page.screenshot({ path: `${OUT}/activity.png`, fullPage: true });
   step("activity timeline");
 
-  // 9. Approval inbox is empty; agents directory lists the project manager.
+  // 9. Approval inbox is empty and its history shows the decided plan; the agents directory
+  // lists the project manager, whose run opens with its (empty) tool-call evidence.
   await page.getByRole("link", { name: "Approvals" }).click();
   await page.getByText("Nothing is waiting for you.").waitFor();
+  const history = page.getByTestId("approval-history");
+  await history.getByRole("link", { name: "Boutique hotel" }).first().waitFor();
+  await history.locator('[data-status="approved"]').first().waitFor();
   await page.getByRole("link", { name: "Agents" }).click();
-  await page.getByTestId("agent-project-manager").waitFor();
-  step("approval inbox and agent directory");
+  await page.getByTestId("agent-project-manager").click();
+  await page.locator('[data-testid^="run-link-"]').first().click();
+  await page.waitForURL(/\/runs\//);
+  const runId = page.url().split("/runs/")[1];
+  const apiRun = await (await api(`/agent-runs/${runId}`)).json();
+  await page.getByTestId("run-status").getByText(apiRun.status).waitFor();
+  await page.getByTestId("tool-calls").getByText("made no tool calls").waitFor();
+  step("approval inbox and history; agent directory; run details");
 
   // 10. Approval decisions are authenticated server-side.
   const approvals = await (await api(`/projects/${projectId}/approvals`)).json();
@@ -279,7 +289,45 @@ try {
   await page.screenshot({ path: `${OUT}/templates.png`, fullPage: true });
   step("website template chosen with the plan; catalog shown");
 
-  // 14. Signing out ends the session.
+  // 14. Planning can be cancelled from the project; a new brief can then be submitted.
+  await page.getByRole("link", { name: "Projects", exact: true }).click();
+  await page.getByLabel("Project name").fill("Cancelled bakery");
+  await page.getByRole("button", { name: "Create project" }).click();
+  await page.getByRole("heading", { name: "Cancelled bakery" }).waitFor();
+  const cancelledId = page.url().split("/projects/")[1];
+  await page
+    .getByLabel("Website brief")
+    .fill("Build a small website for a neighbourhood bakery with a menu and opening hours.");
+  await page.getByRole("button", { name: "Submit brief to the Project Manager" }).click();
+  await page.getByRole("heading", { name: "The Project Manager needs some answers" }).waitFor();
+  await page.getByTestId("cancel-workflow").click();
+  await page.getByTestId("confirm-cancel-workflow").click();
+  await page.getByTestId("workflow-status").getByText("cancelled").waitFor();
+  await page.getByLabel("Website brief").waitFor();
+  const cancelledWorkflows = await (await api(`/projects/${cancelledId}/workflows`)).json();
+  if (cancelledWorkflows.items[0]?.status !== "cancelled")
+    throw new Error(`workflow should be cancelled (api ${cancelledWorkflows.items[0]?.status})`);
+  await page.getByRole("tab", { name: "workspace" }).click();
+  await page.getByTestId("workspace-panel").getByText("No workspace yet").waitFor();
+  step("planning cancelled from the project; brief form returns; workspace tab");
+
+  // 15. Workers (ADR-017): inline mode is explained; the owner can disable and re-enable one.
+  await page.getByRole("link", { name: "Workers", exact: true }).click();
+  await page.getByTestId("inline-mode").waitFor();
+  const workerRow = page.getByTestId("worker-e2e-worker");
+  await workerRow.getByTestId("worker-status").getByText("active").waitFor();
+  await workerRow.getByTestId("disable-worker").click();
+  await workerRow.getByTestId("confirm-disable-worker").click();
+  await workerRow.getByTestId("worker-status").getByText("disabled").waitFor();
+  const disabled = (await (await api("/workers")).json()).items.find((w) => w.id === "e2e-worker");
+  if (disabled?.status !== "disabled")
+    throw new Error(`worker should be disabled (api ${disabled?.status})`);
+  await workerRow.getByTestId("enable-worker").click();
+  await workerRow.getByTestId("worker-status").getByText("active").waitFor();
+  await page.screenshot({ path: `${OUT}/workers.png`, fullPage: true });
+  step("workers: inline mode explained; worker disabled and re-enabled");
+
+  // 16. Signing out ends the session.
   await page.getByRole("button", { name: "Sign out" }).click();
   await page.waitForURL(/\/login/);
   step("signed out");

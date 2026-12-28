@@ -10,17 +10,18 @@ import StatusBadge from "../components/StatusBadge.vue";
 import TaskBoard from "../components/TaskBoard.vue";
 import TaskDetail from "../components/TaskDetail.vue";
 import WorkflowPanel from "../components/WorkflowPanel.vue";
+import WorkspacePanel from "../components/WorkspacePanel.vue";
 import { forProject } from "../state/events.js";
 import { useLive } from "../state/useLive.js";
 
 const props = defineProps<{ projectId: string }>();
-type Tab = "overview" | "tasks" | "activity" | "artifacts";
+type Tab = "overview" | "tasks" | "activity" | "artifacts" | "workspace";
 const tab = ref<Tab>("overview");
 const selectedTask = ref<string | null>(null);
 const project = useLive(() => api.project(props.projectId), {
   relevant: forProject(props.projectId),
 });
-const TABS: Tab[] = ["overview", "tasks", "activity", "artifacts"];
+const TABS: Tab[] = ["overview", "tasks", "activity", "artifacts", "workspace"];
 </script>
 
 <template>
@@ -62,6 +63,7 @@ const TABS: Tab[] = ["overview", "tasks", "activity", "artifacts"];
       />
     </div>
     <ActivityTimeline v-else-if="tab === 'activity'" :project-id="projectId" />
+    <WorkspacePanel v-else-if="tab === 'workspace'" :project-id="projectId" />
     <ArtifactGrid v-else :project-id="projectId" />
   </section>
 </template>
