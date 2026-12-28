@@ -327,7 +327,25 @@ try {
   await page.screenshot({ path: `${OUT}/workers.png`, fullPage: true });
   step("workers: inline mode explained; worker disabled and re-enabled");
 
-  // 16. Signing out ends the session.
+  // 16. The "Atlas Office" brand opens the landing: the holographic entity renders (shader
+  // errors would fail the console check below), reacts to the cursor, and the call to action
+  // opens the office.
+  await page.getByTestId("brand").click();
+  await page.waitForURL(/\/home$/);
+  await page.getByRole("heading", { name: /Beyond Digital/ }).waitFor();
+  await page.locator('[data-testid="hero-stage"][data-state="ready"]').waitFor({ timeout: 30_000 });
+  const viewport = page.viewportSize() ?? { width: 1400, height: 1000 };
+  for (let i = 0; i <= 10; i++)
+    await page.mouse.move(viewport.width * (0.55 + i * 0.008), viewport.height * 0.6);
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: `${OUT}/hero.png` });
+  await page.getByTestId("hero-cta").click();
+  await page.waitForURL(/\/office$/);
+  step("brand opens the holographic landing; call to action opens the office");
+
+  // 17. Signing out ends the session.
   await page.getByRole("button", { name: "Sign out" }).click();
   await page.waitForURL(/\/login/);
   step("signed out");

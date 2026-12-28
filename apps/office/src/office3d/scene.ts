@@ -1,7 +1,6 @@
 import {
   AnimationMixer,
   BoxGeometry,
-  Color,
   DirectionalLight,
   HemisphereLight,
   Mesh,
@@ -196,11 +195,19 @@ export class OfficeScene {
     private readonly assetTimings: AssetTiming[],
   ) {
     const { canvas } = options;
-    this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: "default" });
+    // Transparent canvas: the stage's CSS backdrop (blueprint grid and glow) shows behind the
+    // office, so the 3D view matches the rest of the dashboard in light and dark mode.
+    this.renderer = new WebGLRenderer({
+      canvas,
+      antialias: true,
+      alpha: true,
+      powerPreference: "default",
+    });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setClearColor(0x000000, 0);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = PCFShadowMap;
-    this.scene.background = new Color(options.dark ? 0x161a22 : 0xe9edf3);
+    this.scene.background = null;
 
     const sky = new HemisphereLight(0xffffff, options.dark ? 0x30343c : 0xb8bcc4, 2.2);
     const sun = new DirectionalLight(0xffffff, 2.4);

@@ -17,6 +17,13 @@ export const router = createRouter({
   routes: [
     { path: "/login", name: "login", component: LoginView, meta: { public: true } },
     { path: "/", name: "projects", component: ProjectsView },
+    // Landing reached from the "Atlas Office" brand. Lazy: three.js never delays the dashboard.
+    {
+      path: "/home",
+      name: "hero",
+      component: () => import("./views/HeroView.vue"),
+      meta: { immersive: true },
+    },
     { path: "/projects/:projectId", name: "project", component: ProjectView, props: true },
     { path: "/approvals", name: "approvals", component: ApprovalsView },
     { path: "/agents", name: "agents", component: AgentsView },

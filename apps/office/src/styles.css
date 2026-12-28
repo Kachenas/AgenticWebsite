@@ -9,6 +9,12 @@
   --warn: #b7791f;
   --bad: #c53030;
   --busy: #2f5bd3;
+  /* Background system: a fine engineering grid with soft accent glows (see body::before). */
+  --grid-minor: rgba(47, 91, 211, 0.06);
+  --grid-major: rgba(47, 91, 211, 0.1);
+  --glow-1: rgba(47, 91, 211, 0.14);
+  --glow-2: rgba(20, 170, 170, 0.1);
+  --topbar-bg: rgba(255, 255, 255, 0.78);
   font-family:
     system-ui,
     -apple-system,
@@ -25,6 +31,11 @@
     --muted: #9aa3b2;
     --line: #2b313c;
     --accent: #7aa2ff;
+    --grid-minor: rgba(122, 162, 255, 0.05);
+    --grid-major: rgba(122, 162, 255, 0.09);
+    --glow-1: rgba(80, 120, 255, 0.2);
+    --glow-2: rgba(30, 200, 200, 0.1);
+    --topbar-bg: rgba(27, 32, 41, 0.72);
   }
 }
 * {
@@ -32,6 +43,36 @@
 }
 body {
   margin: 0;
+  min-height: 100vh;
+  position: relative;
+  isolation: isolate;
+}
+/* Fixed backdrop behind every page: glows plus a minor (24px) and major (120px) grid that fades
+   out toward the bottom, so content areas stay calm. Purely decorative; cards stay opaque. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(60rem 40rem at 8% -10%, var(--glow-1), transparent 60%),
+    radial-gradient(50rem 36rem at 100% 0%, var(--glow-2), transparent 60%),
+    linear-gradient(var(--grid-major) 1px, transparent 1px) 0 0 / 120px 120px,
+    linear-gradient(90deg, var(--grid-major) 1px, transparent 1px) 0 0 / 120px 120px,
+    linear-gradient(var(--grid-minor) 1px, transparent 1px) 0 0 / 24px 24px,
+    linear-gradient(90deg, var(--grid-minor) 1px, transparent 1px) 0 0 / 24px 24px,
+    var(--bg);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 45%, rgba(0, 0, 0, 0.35) 100%);
+}
+/* The mask fades the whole layer; keep the base colour solid underneath it. */
+html {
+  background: var(--bg);
+}
+@media print {
+  body::before {
+    display: none;
+  }
 }
 main {
   padding: 1.25rem 1.5rem;
@@ -62,12 +103,26 @@ a:hover {
   text-decoration: underline;
 }
 .topbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
   display: flex;
   align-items: center;
   gap: 1rem;
   padding: 0.6rem 1.5rem;
-  background: var(--card);
+  background: var(--topbar-bg);
+  backdrop-filter: blur(10px) saturate(140%);
+  -webkit-backdrop-filter: blur(10px) saturate(140%);
   border-bottom: 1px solid var(--line);
+  /* Thin accent rule along the top edge. */
+  box-shadow: inset 0 2px 0 0 var(--accent);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .topbar {
+    background: var(--card);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
 }
 .topbar nav {
   display: flex;
@@ -90,6 +145,9 @@ a:hover {
   border-radius: 10px;
   padding: 0.9rem 1rem;
   margin-bottom: 0.8rem;
+  box-shadow:
+    0 1px 2px rgba(16, 24, 40, 0.04),
+    0 10px 28px -16px rgba(16, 24, 40, 0.18);
 }
 .row {
   display: flex;
@@ -357,7 +415,38 @@ label {
   border: 1px solid var(--line);
   border-radius: 10px;
   overflow: hidden;
-  background: var(--card);
+  /* Blueprint backdrop behind the transparent 3D canvas: centre glow, 32px minor and 160px
+     major grid, and a soft vignette toward the edges. */
+  --stage-base: #e8eef8;
+  --stage-glow: rgba(47, 91, 211, 0.16);
+  --stage-minor: rgba(47, 91, 211, 0.07);
+  --stage-major: rgba(47, 91, 211, 0.14);
+  --stage-edge: rgba(29, 35, 48, 0.08);
+  background:
+    radial-gradient(ellipse at 50% 55%, var(--stage-glow), transparent 65%),
+    radial-gradient(ellipse at 50% 50%, transparent 55%, var(--stage-edge) 100%),
+    linear-gradient(var(--stage-major) 1px, transparent 1px) center / 160px 160px,
+    linear-gradient(90deg, var(--stage-major) 1px, transparent 1px) center / 160px 160px,
+    linear-gradient(var(--stage-minor) 1px, transparent 1px) center / 32px 32px,
+    linear-gradient(90deg, var(--stage-minor) 1px, transparent 1px) center / 32px 32px,
+    linear-gradient(180deg, #f1f5fc, var(--stage-base));
+}
+@media (prefers-color-scheme: dark) {
+  .office-stage {
+    --stage-base: #0f141d;
+    --stage-glow: rgba(80, 120, 255, 0.22);
+    --stage-minor: rgba(122, 162, 255, 0.06);
+    --stage-major: rgba(122, 162, 255, 0.12);
+    --stage-edge: rgba(0, 0, 0, 0.35);
+    background:
+      radial-gradient(ellipse at 50% 55%, var(--stage-glow), transparent 65%),
+      radial-gradient(ellipse at 50% 50%, transparent 55%, var(--stage-edge) 100%),
+      linear-gradient(var(--stage-major) 1px, transparent 1px) center / 160px 160px,
+      linear-gradient(90deg, var(--stage-major) 1px, transparent 1px) center / 160px 160px,
+      linear-gradient(var(--stage-minor) 1px, transparent 1px) center / 32px 32px,
+      linear-gradient(90deg, var(--stage-minor) 1px, transparent 1px) center / 32px 32px,
+      linear-gradient(180deg, #151b27, var(--stage-base));
+  }
 }
 .office-canvas {
   display: block;
@@ -671,4 +760,283 @@ label {
   border-top: 1px solid var(--line);
   margin-top: 0.75rem;
   padding-top: 0.5rem;
+}
+
+/* ------------------------------------------------------------------ hero (Atlas Office landing) */
+
+.shell-immersive .topbar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  background: rgba(3, 5, 11, 0.42);
+  border-bottom-color: rgba(120, 170, 255, 0.1);
+  box-shadow: inset 0 1px 0 0 rgba(82, 224, 255, 0.35);
+  color: #dce8ff;
+}
+.shell-immersive .topbar a {
+  color: #9bbcff;
+}
+.shell-immersive .topbar .brand {
+  color: #f2f6ff;
+}
+.shell-immersive main {
+  padding: 0;
+  max-width: none;
+}
+
+.hero {
+  --hero-bg: #03050b;
+  --hero-cyan: #52e0ff;
+  position: relative;
+  min-height: 100vh;
+  min-height: 100svh;
+  overflow: hidden;
+  isolation: isolate;
+  color: #e8f0ff;
+  background:
+    radial-gradient(60rem 40rem at 70% 45%, rgba(45, 80, 200, 0.16), transparent 70%),
+    var(--hero-bg);
+}
+.hero-stage,
+.holo-stage {
+  position: absolute;
+  inset: 0;
+}
+.holo-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: pan-y;
+}
+.holo-stage[data-state="loading"] .holo-canvas {
+  opacity: 0;
+}
+.holo-stage[data-state="ready"] .holo-canvas {
+  opacity: 1;
+  transition: opacity 1.2s ease;
+}
+/* Without WebGL: a still, layered glow where the entity would be. */
+.hero[data-state="failed"] .hero-stage {
+  background:
+    radial-gradient(18rem 24rem at 64% 48%, rgba(82, 224, 255, 0.14), transparent 70%),
+    radial-gradient(28rem 30rem at 66% 52%, rgba(138, 92, 255, 0.12), transparent 70%);
+}
+
+/* Keeps the copy readable: the left of the scene darkens toward the text. */
+.hero-veil {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, rgba(3, 5, 11, 0.9) 0%, rgba(3, 5, 11, 0.6) 32%, transparent 56%),
+    linear-gradient(0deg, rgba(3, 5, 11, 0.7) 0%, transparent 22%);
+}
+
+.hero-content {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  min-height: 100vh;
+  min-height: 100svh;
+  padding: 6rem clamp(1.5rem, 6vw, 6.5rem) 4rem;
+  pointer-events: none; /* the cursor reaches the entity everywhere except the links */
+}
+.hero-copy {
+  width: min(40rem, 46vw);
+}
+.hero-copy a {
+  pointer-events: auto;
+}
+.hero-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  margin: 0;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.74rem;
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+  color: var(--hero-cyan);
+}
+.hero-eyebrow::before {
+  content: "";
+  width: 2.2rem;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--hero-cyan));
+}
+.hero-title {
+  display: flex;
+  flex-direction: column;
+  margin: 1.2rem 0 1.4rem;
+  font-size: clamp(2.6rem, 5.4vw, 5rem);
+  line-height: 1.02;
+  letter-spacing: -0.035em;
+  font-weight: 600;
+  color: #f2f6ff;
+}
+.hero-title-soft {
+  font-weight: 300;
+  background: linear-gradient(90deg, #a6dcff 0%, #8f97ff 55%, #c9a2ff 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.hero-description {
+  max-width: 30rem;
+  margin: 0;
+  font-size: clamp(1rem, 1.25vw, 1.14rem);
+  line-height: 1.65;
+  color: rgba(200, 215, 240, 0.72);
+}
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1.4rem;
+  margin-top: 2.4rem;
+}
+.hero-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.85rem;
+  padding: 0.95rem 1.5rem;
+  border-radius: 999px;
+  border: 1px solid rgba(110, 200, 255, 0.38);
+  background: linear-gradient(180deg, rgba(40, 90, 180, 0.24), rgba(20, 40, 90, 0.16));
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #eaf6ff;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  transition:
+    border-color 0.3s ease,
+    box-shadow 0.3s ease,
+    background 0.3s ease;
+}
+.hero-cta:hover {
+  text-decoration: none;
+  border-color: rgba(120, 220, 255, 0.8);
+  background: linear-gradient(180deg, rgba(50, 110, 210, 0.32), rgba(25, 50, 110, 0.22));
+  box-shadow:
+    0 0 28px -6px rgba(82, 224, 255, 0.5),
+    inset 0 0 18px -8px rgba(82, 224, 255, 0.55);
+}
+.hero-cta:focus-visible,
+.hero-secondary:focus-visible {
+  outline: 2px solid var(--hero-cyan);
+  outline-offset: 4px;
+}
+.hero-cta-arrow {
+  position: relative;
+  width: 1.1rem;
+  height: 1px;
+  background: currentColor;
+  transition: transform 0.3s ease;
+}
+.hero-cta-arrow::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: -3px;
+  width: 6px;
+  height: 6px;
+  border-top: 1px solid currentColor;
+  border-right: 1px solid currentColor;
+  transform: rotate(45deg);
+}
+.hero-cta:hover .hero-cta-arrow {
+  transform: translateX(4px);
+}
+.hero-secondary {
+  font-size: 0.95rem;
+  color: rgba(190, 210, 240, 0.7);
+}
+.hero-secondary:hover {
+  color: #ffffff;
+  text-decoration: none;
+}
+.hero-hint {
+  position: absolute;
+  z-index: 2;
+  right: clamp(1.5rem, 4vw, 3rem);
+  bottom: 1.6rem;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.68rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: rgba(150, 190, 240, 0.55);
+  pointer-events: none;
+}
+.hero-hint-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--hero-cyan);
+  box-shadow: 0 0 10px var(--hero-cyan);
+  animation: hero-pulse 2.4s ease-in-out infinite;
+}
+@keyframes hero-pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+.holo-perf {
+  position: absolute;
+  z-index: 3;
+  top: 4.2rem;
+  right: 1rem;
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 0.15rem 0.9rem;
+  margin: 0;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid rgba(120, 170, 255, 0.2);
+  border-radius: 8px;
+  background: rgba(3, 5, 11, 0.72);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.72rem;
+  color: #a8c4ff;
+}
+.holo-perf dd {
+  margin: 0;
+  color: #eef4ff;
+  text-align: right;
+}
+
+/* Tall screens: the entity sits in the upper part (see computeFraming); copy at the bottom. */
+@media (max-aspect-ratio: 11/10) {
+  .hero-content {
+    align-items: flex-end;
+    padding-bottom: 3rem;
+  }
+  .hero-copy {
+    width: 100%;
+    max-width: 36rem;
+  }
+  .hero-veil {
+    background: linear-gradient(
+      0deg,
+      rgba(3, 5, 11, 0.95) 0%,
+      rgba(3, 5, 11, 0.7) 34%,
+      transparent 60%
+    );
+  }
+  .hero-hint {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-hint-dot {
+    animation: none;
+  }
+  .holo-stage[data-state="ready"] .holo-canvas,
+  .hero-cta,
+  .hero-cta-arrow {
+    transition: none;
+  }
 }

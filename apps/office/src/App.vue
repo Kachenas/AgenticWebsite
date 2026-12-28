@@ -1,11 +1,15 @@
 <script setup lang="ts">
-import { useRouter } from "vue-router";
+import { computed } from "vue";
+import { useRoute, useRouter } from "vue-router";
 
 import StatusBadge from "./components/StatusBadge.vue";
 import { connection } from "./realtime/socket.js";
 import { session, signOut } from "./state/session.js";
 
 const router = useRouter();
+const route = useRoute();
+/** Full-bleed pages (the hero) get a transparent, overlaid top bar and no page padding. */
+const immersive = computed(() => route.meta["immersive"] === true);
 
 async function leave() {
   await signOut();
@@ -14,9 +18,9 @@ async function leave() {
 </script>
 
 <template>
-  <div class="shell">
+  <div class="shell" :class="{ 'shell-immersive': immersive }">
     <header v-if="session.current" class="topbar">
-      <RouterLink to="/" class="brand">Atlas Office</RouterLink>
+      <RouterLink :to="{ name: 'hero' }" class="brand" data-testid="brand">Atlas Office</RouterLink>
       <nav>
         <RouterLink to="/">Projects</RouterLink>
         <RouterLink to="/approvals">Approvals</RouterLink>

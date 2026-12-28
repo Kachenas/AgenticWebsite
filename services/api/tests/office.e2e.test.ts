@@ -341,10 +341,11 @@ describe("Atlas Office in a real browser", () => {
       "website template chosen with the plan; catalog shown",
       "planning cancelled from the project; brief form returns; workspace tab",
       "workers: inline mode explained; worker disabled and re-enabled",
+      "brand opens the holographic landing; call to action opens the office",
       "signed out",
     ]);
     expect(await readdir(outDir)).toEqual(
-      expect.arrayContaining(["plan-review.png", "activity.png", "office.png"]),
+      expect.arrayContaining(["plan-review.png", "activity.png", "office.png", "hero.png"]),
     );
     // Software-rendered WebGL in a container: a floor, not the target-machine figure (ADR-013).
     process.stdout.write(`office perf (container, SwiftShader): ${JSON.stringify(result.perf)}\n`);
